@@ -2,6 +2,24 @@
 
 Frontend SDL2 basato sull'immagine originale `assets/reference.png`. Il pannello e i dischi derivano dal riferimento; bracci, waveform e indicatori sono dinamici. Fader, manopole, vecchie puntine e relativi indicatori sono rimossi dal fondo: i controlli mobili sono disegnati soltanto dal codice. Interfaccia comune e configurazioni di compilazione per Linux, PSP e PS Vita.
 
+## Schermate
+
+Versione PC, con due brani di prova creati apposta:
+
+![Vita DJ su PC](immagini/pc.png)
+
+| Vista Vita compatta | Vista Vita con il mixer aperto |
+|---|---|
+| ![Vista compatta](immagini/vita-compatta.png) | ![Mixer aperto](immagini/vita-mixer.png) |
+
+Le due viste Vita sono prese dall'anteprima su PC (`--vita-window`). Questa invece è una PS Vita vera, ripresa a ottobre 2026 con una versione precedente:
+
+![Vita DJ su una PS Vita vera](immagini/vita-vera.jpg)
+
+Configurazione su PC:
+
+![Configurazione](immagini/pc-configurazione.png)
+
 ## Avvio Linux
 
 ```sh
@@ -64,7 +82,7 @@ Su Vita/PSP l'app si apre in vista compatta con i due piatti e i comandi di tras
 
 ## PSP e PS Vita
 
-Le build PSP e Vita sono state generate con gli SDK locali; la riproduzione su console reale deve ancora essere verificata. Servono gli SDK con SDL2, SDL2_ttf, libmpg123 e dipendenze. Configurazioni basate sugli esempi ufficiali SDL2:
+Le build PSP e Vita sono state generate con gli SDK locali; a ottobre 2026 una versione precedente è stata avviata su una PS Vita vera (caricamento dell'MP3, disco che gira, mixer). La versione attuale su Vita e quella PSP vanno ancora provate su console. Servono gli SDK con SDL2, SDL2_ttf, libmpg123 e dipendenze. Configurazioni basate sugli esempi ufficiali SDL2:
 
 ```sh
 cmake -S . -B build-vita -DVITA=ON -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake"
