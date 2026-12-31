@@ -1,0 +1,49 @@
+#ifndef VITADJ_AUDIO_H
+#define VITADJ_AUDIO_H
+#include <SDL.h>
+#include <stdint.h>
+#define DJ_RATE 44100
+#define DJ_WAVE 512
+#define DJ_PADS 8
+#define DJ_RECORD_RING 65536
+#define DJ_FX_DRIVE 1
+#define DJ_FX_CRUSH 2
+#define DJ_FX_TREMOLO 4
+#define DJ_FX_FLANGER 8
+#define DJ_FX_REVERB 16
+/* PCM is immutable after decoding. All live controls are protected by the SDL audio lock. */
+#ifdef __PSP__
+#define DJ_STREAM_FRAMES (DJ_RATE*4)
+typedef struct {int16_t *pcm;size_t frames;float wave[DJ_WAVE];float bpm,beat;char path[1024],name[256];unsigned char *cover;size_t cover_size;SDL_mutex *stream_mutex;SDL_Thread *stream_thread;SDL_atomic_t stream_stop;int16_t *stream_pcm;long long stream_start,stream_end,stream_request;} Track;
+#else
+typedef struct {int16_t *pcm;size_t frames;float wave[DJ_WAVE];float bpm,beat;char path[1024],name[256];unsigned char *cover;size_t cover_size;} Track;
+#endif
+typedef struct {
+ Track *track;double position,cue,hot[DJ_PADS],loop_start,loop_end;int playing,loop,pad_mode,fx,scratching,fx_enabled;
+ float pitch,gain,volume,eq[3],wet,filter,peak,low[2],high[2],filter_state[2];
+ float feedback,delay_seconds,fx_phase;double scratch_target,scratch_speed;
+ float delay[DJ_RATE*2];size_t delay_at;int delay_on;
+} AudioDeck;
+typedef struct {int16_t *pcm;size_t frames;double position;int playing;} Sampler;
+typedef struct {
+ SDL_AudioDeviceID device;AudioDeck deck[2];Sampler sample[DJ_PADS];float cross,master,peak,cue_volume,cue_mix;int split_cue,cue_deck;
+ int recording,record_overflow;int16_t record[DJ_RECORD_RING*2];size_t record_read,record_write;
+} Audio;
+Track *track_decode(const char *path,char *error,size_t cap);
+Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_t *progress);
+void track_free(Track *track);
+int audio_init(Audio *a,const char *device);
+void audio_close(Audio *a);
+void audio_lock(Audio *a);
+void audio_unlock(Audio *a);
+Track *audio_install(Audio *a,int deck,Track *track);
+void audio_render(Audio *a,float *out,size_t frames);
+int audio_sampler_capture(Audio *a,int pad,int deck,char *error,size_t cap);
+void audio_seek(AudioDeck *d,double frame);
+void audio_scratch_begin(AudioDeck *d);
+void audio_scratch_move(AudioDeck *d,double frames);
+void audio_scratch_end(AudioDeck *d);
+void audio_fx_toggle(AudioDeck *d,int effect);
+int audio_fx_active(const AudioDeck *d,int effect);
+void audio_fx_reset(AudioDeck *d);
+#endif
