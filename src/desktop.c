@@ -18,9 +18,9 @@ int picker_open(char *error,size_t cap){
  posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);
  posix_spawn_file_actions_adddup2(&actions,pipefd[1],STDOUT_FILENO);
  posix_spawn_file_actions_addclose(&actions,pipefd[0]);posix_spawn_file_actions_addclose(&actions,pipefd[1]);
- char *args[]={"zenity","--file-selection","--title=Vita DJ - Carica MP3","--file-filter=File MP3 | *.mp3 *.MP3",NULL};
+ char *args[]={"zenity","--file-selection","--title=Vita DJ - Carica un brano","--file-filter=Brani | *.[mM][pP]3 *.[wW][aA][vV] *.[aA][iI][fF] *.[aA][iI][fF][fF] *.[fF][lL][aA][cC] *.[oO][gG][gG] *.[oO][gG][aA] *.[oO][pP][uU][sS]",NULL};
  int err=posix_spawnp(&child,"zenity",&actions,NULL,args,environ);posix_spawn_file_actions_destroy(&actions);close(pipefd[1]);
- if(err){close(pipefd[0]);child=0;snprintf(error,cap,"Installa zenity per la selezione file; puoi trascinare un MP3");return 0;}
+ if(err){close(pipefd[0]);child=0;snprintf(error,cap,"Installa zenity per la selezione file; puoi trascinare un brano");return 0;}
  fd=pipefd[0];fcntl(fd,F_SETFL,O_NONBLOCK);fcntl(fd,F_SETFD,FD_CLOEXEC);used=0;overflow=0;result[0]=0;return 1;
 }
 int picker_poll(char *path,size_t cap){

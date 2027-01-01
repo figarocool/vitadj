@@ -16,17 +16,25 @@
 #define DJ_STREAM_FRAMES (DJ_RATE*4)
 typedef struct {int16_t *pcm;size_t frames;float wave[DJ_WAVE];float bpm,beat;char path[1024],name[256];unsigned char *cover;size_t cover_size;SDL_mutex *stream_mutex;SDL_Thread *stream_thread;SDL_atomic_t stream_stop;int16_t *stream_pcm;long long stream_start,stream_end,stream_request;} Track;
 #else
-typedef struct {int16_t *pcm;size_t frames;float wave[DJ_WAVE];float bpm,beat;char path[1024],name[256];unsigned char *cover;size_t cover_size;} Track;
+/* mono: i brani troppo lunghi per la memoria stanno su un canale solo. */
+typedef struct {int16_t *pcm;int mono;size_t frames;float wave[DJ_WAVE];float bpm,beat;char path[1024],name[256];unsigned char *cover;size_t cover_size;} Track;
 #endif
 typedef struct {
  Track *track;double position,cue,hot[DJ_PADS],loop_start,loop_end;int playing,loop,pad_mode,fx,scratching,fx_enabled;
  float pitch,gain,volume,eq[3],wet,filter,peak,low[2],high[2],filter_state[2];
  float feedback,delay_seconds,fx_phase;double scratch_target,scratch_speed;
  float delay[DJ_RATE*2];size_t delay_at;int delay_on;
+ /* Filtro del DJ: a sinistra toglie gli alti, a destra i bassi, al centro non tocca niente. */
+ float sweep,sweep_now,sweep_state[2][2];
+ int kill;float kill_now,kill_state[2][4];
+ /* Uscita con eco: quanti campioni di coda restano da suonare. */
+ int echo_out,echo_length;size_t echo_tap;
+ /* Tonalita' bloccata: si suonano pezzetti a velocita' naturale, incollati dove le onde combaciano. */
+ int keylock;long long grain,grain_old;int grain_left,grain_fade;
 } AudioDeck;
 typedef struct {int16_t *pcm;size_t frames;double position;int playing;} Sampler;
 typedef struct {
- SDL_AudioDeviceID device;AudioDeck deck[2];Sampler sample[DJ_PADS];float cross,master,peak,cue_volume,cue_mix;int split_cue,cue_deck;
+ SDL_AudioDeviceID device;AudioDeck deck[2];Sampler sample[DJ_PADS];float cross,master,peak,cue_volume,cue_mix,limit;int split_cue,cue_deck;
  int recording,record_overflow;int16_t record[DJ_RECORD_RING*2];size_t record_read,record_write;
 } Audio;
 Track *track_decode(const char *path,char *error,size_t cap);
@@ -48,4 +56,8 @@ void audio_scratch_end(AudioDeck *d);
 void audio_fx_toggle(AudioDeck *d,int effect);
 int audio_fx_active(const AudioDeck *d,int effect);
 void audio_fx_reset(AudioDeck *d);
+/* Ferma il brano lasciando una coda di eco lunga otto battute al massimo. */
+void audio_echo_out(AudioDeck *d);
+/* 1 se dal nome il file sembra un brano che sappiamo leggere. */
+int audio_supported(const char *name);
 #endif

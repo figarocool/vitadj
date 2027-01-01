@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(vitadj C)
 set(CMAKE_C_STANDARD 99)
-add_executable(vitadj src/main.c src/audio.c src/desktop.c src/record.c src/tonearm.c src/platter.c)
+add_executable(vitadj src/main.c src/audio.c src/formats.c src/desktop.c src/record.c src/tonearm.c src/platter.c)
+if(PSP)
+ # la PSP legge solo MP3, un pezzo alla volta
+ set_source_files_properties(src/formats.c PROPERTIES HEADER_FILE_ONLY ON)
+endif()
 if(VITA OR PSP)
  find_package(SDL2 REQUIRED)
  if(PSP)
@@ -18,19 +22,21 @@ if(VITA OR PSP)
    message(FATAL_ERROR "Manca SDL2_ttf per Vita: installalo nel VitaSDK o indica la cartella con -DSDL2_TTF_DIR=...")
   endif()
   target_include_directories(vitadj PRIVATE ${TTF_INCLUDE})
-  target_link_libraries(vitadj PRIVATE ${TTF_LIBRARY} SDL2::SDL2 mpg123 freetype jpeg png bz2 z m)
+  target_link_libraries(vitadj PRIVATE ${TTF_LIBRARY} SDL2::SDL2 mpg123 FLAC vorbisfile vorbis opus ogg freetype jpeg png bz2 z ScePower_stub m)
  endif()
  target_compile_options(vitadj PRIVATE -O2 -Wall -Wextra -Wpedantic)
 else()
  find_package(PkgConfig REQUIRED)
- pkg_check_modules(SDL REQUIRED IMPORTED_TARGET sdl2 SDL2_ttf libmpg123 libjpeg libpng)
+ pkg_check_modules(SDL REQUIRED IMPORTED_TARGET sdl2 SDL2_ttf libmpg123 libjpeg libpng vorbisfile flac opus ogg)
  target_link_libraries(vitadj PRIVATE PkgConfig::SDL m)
  target_compile_options(vitadj PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 if(VITA)
  include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+ # ATTRIBUTE2=12: tutta la memoria che la console puo' dare, per i brani lunghi
+ set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
  vita_create_self(eboot.bin vitadj UNSAFE)
- vita_create_vpk(vitadj.vpk "VITADJ001" eboot.bin NAME "Vita DJ" VERSION "01.00"
+ vita_create_vpk(vitadj.vpk "VITADJ001" eboot.bin NAME "Vita DJ" VERSION "01.04"
  FILE assets/icon0.png sce_sys/icon0.png
  FILE assets/panel.bmp assets/panel.bmp FILE assets/disc0.bmp assets/disc0.bmp
  FILE assets/disc1.bmp assets/disc1.bmp FILE assets/font.ttf assets/font.ttf
