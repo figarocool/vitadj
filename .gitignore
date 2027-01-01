@@ -2,3 +2,5 @@ build*/
 music/*.mp3
 recordings/
 vitadj-settings.txt
+vitadj-library.tsv
+vitadj-browser.txt

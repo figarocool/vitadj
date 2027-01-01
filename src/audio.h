@@ -31,6 +31,8 @@ typedef struct {
 } Audio;
 Track *track_decode(const char *path,char *error,size_t cap);
 Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_t *progress);
+/* Dal volume nel tempo (100 valori al secondo) ricava BPM e prima battuta. Ritorna 0 se non c'e' un ritmo chiaro. */
+int audio_beatgrid(float *env,size_t count,float *bpm,float *beat);
 void track_free(Track *track);
 int audio_init(Audio *a,const char *device);
 void audio_close(Audio *a);

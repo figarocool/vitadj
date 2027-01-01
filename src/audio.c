@@ -64,34 +64,58 @@ static void read_embedded_cover(Track *t,const char *path){
 }
 static void find_track_cover(Track *t,const char *path){read_embedded_cover(t,path);if(!t->cover)read_sidecar(t,path);}
 static void progress_set(SDL_atomic_t *progress,int value){if(progress)SDL_AtomicSet(progress,value);}
+#define ENV_HOP 441
+#define FOLD_BINS 48
+/* Un campione del volume: contano soprattutto i bassi, dove sta la cassa. */
+static inline float env_sample(float *low,float left,float right){float x=(left+right)/65536.f;*low+=.02f*(x-*low);return .75f*fabsf(*low)+.25f*fabsf(x);}
+/* Piega il brano su una battuta sola: se il periodo e' giusto i colpi cadono tutti nello stesso punto. */
+static float fold(const float *env,size_t from,size_t to,double period,float *bins){
+ memset(bins,0,FOLD_BINS*sizeof(float));double phase=fmod((double)from,period)/period*FOLD_BINS,step=FOLD_BINS/period;float sum=0;
+ for(size_t i=from;i<to;i++){int k=(int)phase;float f=(float)(phase-k);if(k>=FOLD_BINS)k=0;bins[k]+=env[i]*(1-f);bins[k+1<FOLD_BINS?k+1:0]+=env[i]*f;sum+=env[i];phase+=step;if(phase>=FOLD_BINS)phase-=FOLD_BINS;}
+ float mean=sum/FOLD_BINS,score=0;for(int k=0;k<FOLD_BINS;k++)score+=(bins[k]-mean)*(bins[k]-mean);return score;
+}
+int audio_beatgrid(float *env,size_t count,float *bpm,float *beat){
+ *bpm=*beat=0;if(count<400)return 0;
+ /* Restano solo gli aumenti di volume, cioe' gli attacchi dei colpi. */
+ float prior=logf(1+6*env[0]),mean=0;env[0]=0;for(size_t i=1;i<count;i++){float v=logf(1+6*env[i]);env[i]=fmaxf(0,v-prior);prior=v;mean+=env[i];}mean/=count;
+ /* Stima grossolana: il ritmo giusto si ripete dopo 1, 2, 3 e 4 battute. */
+ enum {LAGS=404};float ac[LAGS+1]={0};size_t limit=count<12000?count:12000,start=(count-limit)/2;
+ for(int lag=0;lag<=LAGS;lag++){if(lag&&lag<29)continue;float s=0;for(size_t i=start+lag;i<start+limit;i++)s+=(env[i]-mean)*(env[i-lag]-mean);ac[lag]=s/(limit-lag);}
+ if(ac[0]<1e-9f)return 0;
+ double period=0;float best=0,strength=0;
+ for(float candidate=60;candidate<=200;candidate*=1.004f){float p=6000.f/candidate,s=0;for(int k=1;k<=4;k++){float at=p*k;int j=(int)at;if(j>=LAGS)j=LAGS-1;float f=at-j;if(f>1)f=1;s+=ac[j]*(1-f)+ac[j+1]*f;}
+  s/=4*ac[0];float octave=log2f(candidate/122.f)/.55f,score=s*expf(-.5f*octave*octave);if(score>best){best=score;strength=s;period=p;}}
+ if(strength<.06f||period<=0)return 0;
+ /* Rifinitura: finestre sempre piu' lunghe, cosi' l'errore non si accumula lungo il brano. */
+ float bins[FOLD_BINS];size_t window=count<2000?count:2000,centre=count/2;float busiest=-1;
+ for(int k=0;k<8;k++){size_t from=(count-window)*k/7;float s=fold(env,from,from+window,period,bins);if(s>busiest){busiest=s;centre=from+window/2;}}
+ for(int first=1;;first=0){
+  size_t from=centre>window/2?centre-window/2:0;if(from+window>count)from=count-window;
+  double step=.02*period/window,top=period;int reach=first?9:4,winner=0;float score[19];
+  for(int k=-reach;k<=reach;k++){score[k+reach]=fold(env,from,from+window,period*(1+k*step),bins);if(score[k+reach]>score[winner+reach])winner=k;}
+  double shift=winner;if(abs(winner)<reach){float l=score[winner+reach-1],c=score[winner+reach],r=score[winner+reach+1],d=l-2*c+r;if(d<0)shift+=.5*(l-r)/d;}
+  top=period*(1+shift*step);period=top;if(window==count)break;window=window*2<count?window*2:count;
+ }
+ fold(env,0,count,period,bins);int peak=0;float smooth[FOLD_BINS];for(int k=0;k<FOLD_BINS;k++)smooth[k]=bins[(k+FOLD_BINS-1)%FOLD_BINS]+2*bins[k]+bins[(k+1)%FOLD_BINS];for(int k=1;k<FOLD_BINS;k++)if(smooth[k]>smooth[peak])peak=k;
+ float l=smooth[(peak+FOLD_BINS-1)%FOLD_BINS],c=smooth[peak],r=smooth[(peak+1)%FOLD_BINS],d=l-2*c+r;double at=peak+(d<0?.5*(l-r)/d:0);if(at<0)at+=FOLD_BINS;
+ *bpm=(float)(6000./period);*beat=(float)(at/FOLD_BINS*period*ENV_HOP);return 1;
+}
 #ifndef __PSP__
 static void analyze(Track *t,SDL_atomic_t *progress){
- const size_t step=441;size_t count=t->frames/step;if(count<1)return;
- float *env=calloc(count,sizeof(float));if(!env)return;
+ size_t count=t->frames/ENV_HOP;if(count<1)return;float *env=calloc(count,sizeof(float)),low=0;if(!env)return;
  for(size_t i=0;i<t->frames;i++){
- float x=(fabsf((float)t->pcm[2*i])+fabsf((float)t->pcm[2*i+1]))/65536.f;
+ float l=t->pcm[2*i],r=t->pcm[2*i+1],x=(fabsf(l)+fabsf(r))/65536.f;
  size_t bin=i*DJ_WAVE/t->frames;if(x>t->wave[bin])t->wave[bin]=x;
- if(i/step<count)env[i/step]+=x/step;
+ float e=env_sample(&low,l,r);if(i/ENV_HOP<count)env[i/ENV_HOP]+=e/ENV_HOP;
  if(progress&&(i&65535u)==0)progress_set(progress,70+(int)(20.0*i/t->frames));
  }
- progress_set(progress,91);
- /* Positive energy changes, normalized autocorrelation: BPM is an estimate, not a beat grid guarantee. */
- float prior=env[0];for(size_t i=1;i<count;i++){float v=env[i];env[i]=fmaxf(0,v-prior);prior=v;}env[0]=0;
- double best=0;size_t lag_best=0,limit=count<18000?count:18000;
- for(size_t lag=33;lag<=100&&lag<limit/2;lag++){
- double sum=0,e1=0,e2=0;for(size_t i=lag;i<limit;i++){sum+=env[i]*env[i-lag];e1+=env[i]*env[i];e2+=env[i-lag]*env[i-lag];}
- double score=sum/sqrt(e1*e2+1e-15);if(score>best){best=score;lag_best=lag;}progress_set(progress,91+(int)((lag-33)*8/68));
- }
- if(best>.12&&lag_best){t->bpm=6000.f/lag_best;double bestphase=0;size_t phase=0;
- for(size_t p=0;p<lag_best;p++){double v=0;for(size_t j=p;j<limit;j+=lag_best)v+=env[j];if(v>bestphase){bestphase=v;phase=p;}}
- t->beat=(float)(phase*step);
- }free(env);progress_set(progress,99);
+ progress_set(progress,91);audio_beatgrid(env,count,&t->bpm,&t->beat);free(env);progress_set(progress,99);
 }
 #endif
 Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_t *progress){
  int err=0;mpg123_handle *m=mpg123_new(NULL,&err);Track *t=calloc(1,sizeof(*t));
 #ifdef __PSP__
- float *env=NULL;size_t env_count=0;long long estimated_frames=0;
+ float *env=NULL,env_low=0;size_t env_count=0;long long estimated_frames=0;
 #endif
  if(!m||!t){snprintf(error,cap,"Memoria insufficiente");goto fail;}
  mpg123_param(m,MPG123_FORCE_RATE,DJ_RATE,0);mpg123_param(m,MPG123_ADD_FLAGS,MPG123_FORCE_STEREO,0);
@@ -108,7 +132,7 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
  if(bytes){
 #ifdef __PSP__
   size_t count=bytes/4;long long source=mpg123_tell_stream(m);long long start_frame=estimated_frames;estimated_frames+=(long long)count;long long byte_pos=source>0?source:0;int fallback_bin=file_bytes>0?(int)(byte_pos*DJ_WAVE/file_bytes):0;
-  for(size_t q=0;q<count;q++){int16_t *v=(int16_t*)block+q*2;float amp=(fabsf((float)v[0])+fabsf((float)v[1]))/65536.f;int bin=known_frames>0?(int)(((start_frame+(long long)q)*DJ_WAVE)/known_frames):fallback_bin;if(bin<0)bin=0;if(bin>=DJ_WAVE)bin=DJ_WAVE-1;if(amp>t->wave[bin])t->wave[bin]=amp;size_t ei=(size_t)(start_frame+(long long)q)/441;if(ei<18000){env[ei]+=amp/441.f;if(ei>=env_count)env_count=ei+1;}}
+  for(size_t q=0;q<count;q++){int16_t *v=(int16_t*)block+q*2;float amp=(fabsf((float)v[0])+fabsf((float)v[1]))/65536.f;int bin=known_frames>0?(int)(((start_frame+(long long)q)*DJ_WAVE)/known_frames):fallback_bin;if(bin<0)bin=0;if(bin>=DJ_WAVE)bin=DJ_WAVE-1;if(amp>t->wave[bin])t->wave[bin]=amp;size_t ei=(size_t)(start_frame+(long long)q)/441;float e=env_sample(&env_low,v[0],v[1]);if(ei<18000){env[ei]+=e/441.f;if(ei>=env_count)env_count=ei+1;}}
 #else
   if(used+bytes>TRACK_LIMIT){snprintf(error,cap,"Brano troppo lungo: limite PCM %u MB",TRACK_LIMIT/(1024*1024));goto fail;}
  if(used+bytes>allocated){size_t next=allocated?allocated*2:1048576;if(next>TRACK_LIMIT)next=TRACK_LIMIT;void *p=realloc(t->pcm,next);if(!p){snprintf(error,cap,"Memoria insufficiente");goto fail;}t->pcm=p;allocated=next;}
@@ -129,7 +153,7 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
  snprintf(t->path,sizeof(t->path),"%s",path);const char *name=strrchr(path,'/');snprintf(t->name,sizeof(t->name),"%.255s",name?name+1:path);
  find_track_cover(t,path);progress_set(progress,70);
 #ifdef __PSP__
- {float prior=env[0];for(size_t i=1;i<env_count;i++){float v=env[i];env[i]=fmaxf(0,v-prior);prior=v;}env[0]=0;double best=0;size_t lag_best=0,limit=env_count<18000?env_count:18000;for(size_t lag=33;lag<=100&&lag<limit/2;lag++){double sum=0,e1=0,e2=0;for(size_t i=lag;i<limit;i++){sum+=env[i]*env[i-lag];e1+=env[i]*env[i];e2+=env[i-lag]*env[i-lag];}double score=sum/sqrt(e1*e2+1e-15);if(score>best){best=score;lag_best=lag;}}if(best>.12&&lag_best){t->bpm=6000.f/lag_best;double phase_best=0;size_t phase=0;for(size_t p=0;p<lag_best;p++){double v=0;for(size_t j=p;j<limit;j+=lag_best)v+=env[j];if(v>phase_best){phase_best=v;phase=p;}}t->beat=(float)(phase*441);}free(env);env=NULL;}
+ audio_beatgrid(env,env_count,&t->bpm,&t->beat);free(env);env=NULL;
 #else
  analyze(t,progress);
 #endif
@@ -215,7 +239,7 @@ void audio_render(Audio *a,float *out,size_t frames){
  if(d->delay_on)x=.7f*x+.75f*echo;
  if(d->filter!=0||d->fx||d->delay_on)x=dry*(1-d->wet)+x*d->wet;
  }
- x*=d->gain*d->volume;if(fabsf(x)>d->peak)d->peak=fabsf(x);deck_mix[j][c]+=x;mix[c]+=x*weights[j];
+ x*=d->gain;deck_mix[j][c]+=x;x*=d->volume;if(fabsf(x)>d->peak)d->peak=fabsf(x);mix[c]+=x*weights[j];
  }
  d->delay_at=(d->delay_at+1)%DJ_RATE;d->fx_phase+=1.f/DJ_RATE;if(d->fx_phase>100)d->fx_phase-=100;if(!d->scratching)d->position+=d->pitch;
  }

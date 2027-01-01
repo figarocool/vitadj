@@ -31,6 +31,15 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
     run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/input_test.c','src/audio.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'input-test'),*ui_flags,'-lm'],cwd=root)
     run([str(d/'input-test'),str(d/'beat.mp3'),str(d/'mono.mp3'),str(d/'art.mp3')],cwd=root,env={**env,'SDL_VIDEODRIVER':'dummy'})
     run([str(d/'audio-test'),str(d/'beat.mp3'),str(d/'mono.mp3'),str(d/'invalid.mp3'),str(d/'art.mp3')],cwd=root,env=env)
+    # Brani per la serata DJ: cassa e basso sul tempo, charleston in levare, rullante ogni due battute.
+    music=d/'music'; music.mkdir(); jobs=[]
+    for n,(bpm,ms) in enumerate([(124,310),(126,120),(128,200),(138,400),(90,250),(95,100)]):
+        b=60/bpm; u=f'mod(t-{ms/1000}+{b},{b})'; h=f'mod(t-{ms/1000}+{b*1.5},{b})'; r=f'mod(t-{ms/1000}+{b*3},{b*2})'
+        expr=f'0.6*sin(2*PI*52*{u})*exp(-12*{u})+0.15*sin(2*PI*82*{u})*exp(-6*{u})+0.12*(random(0)*2-1)*exp(-60*{h})+0.15*(random(1)*2-1)*exp(-20*{r})'
+        jobs.append(subprocess.Popen(['ffmpeg','-v','error','-f','lavfi','-i',f"aevalsrc='{expr}':d=45:s=44100",'-ac','2','-c:a','libmp3lame',str(music/f'{n}_{bpm}_{ms}.mp3')]))
+    assert not any([j.wait() for j in jobs])
+    run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/dj_test.c','src/audio.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'dj-test'),*ui_flags,'-lm'],cwd=root)
+    run([str(d/'dj-test'),str(music)],cwd=d,env={**env,'SDL_VIDEODRIVER':'dummy'})
     run(['cc','-D__PSP__','-std=gnu99','-Wall','-Wextra','-Isrc','tests/stream_test.c','src/audio.c','src/record.c','-o',str(d/'stream-test'),*flags,'-lm'],cwd=root)
     run([str(d/'stream-test'),str(d/'beat.mp3')],cwd=root,env=env)
     run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-Isrc','tests/picker_test.c','src/desktop.c','-o',str(d/'picker-test')],cwd=root)
