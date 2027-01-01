@@ -64,7 +64,7 @@ static SDL_Texture *surface_texture(SDL_Renderer *to,SDL_Surface *from){
 #endif
 }
 static Audio audio;static Recording recording;static DeckUI decks[2];static View view[2];
-static char tracks[MAX_TRACKS][1024];static int track_count,selection,active,browsing,running=1;
+static char tracks[MAX_TRACKS][1024];static int track_count,selection=-1,active,browsing,running=1;
 static int picker_deck=-1,help,config,panel_mode,drag=-1,automix,auto_target=-1,smoke;
 static int handheld_preview;
 typedef struct {char name[256],path[1024];int directory;} BrowserEntry;
@@ -78,9 +78,10 @@ static float auto_elapsed,auto_from,status_time,mix_cross,mix_master,mix_peak,au
 static float tap_period[2];static Uint32 last_tap[2];
 static int control_modifier,select_held,select_used;
 static void automix_stop(void){automix=0;auto_target=-1;auto_fade_active=0;automix_loading[0]=automix_loading[1]=0;}
+static void queue_fallback(void);static void queue_start(void);static void message(const char *s);
 static void automix_toggle(void){
  if(automix){if(auto_fade_active){int chosen=audio.cross>=.5f?1:0;audio_lock(&audio);audio.cross=(float)chosen;audio.deck[1-chosen].playing=0;audio_unlock(&audio);active=chosen;}automix_stop();}
- else{automix=1;auto_target=-1;auto_fade_active=0;auto_used[0]=auto_used[1]=0;}
+ else{queue_fallback();message(track_count?"Automix attivo":"La coda e' vuota");automix=1;auto_target=-1;auto_fade_active=0;auto_used[0]=auto_used[1]=0;queue_start();}
 }
 static float handheld_scale_x=1.f,handheld_scale_y=1.f;
 /* ---- Vista console 960x544: il mixer centrale resta fermo, cambiano solo i due deck ---- */
@@ -219,12 +220,15 @@ static void browser_state_load(void){char file[256],line[1100];browser_state_fil
 #ifdef __vita__
 #define SETTINGS_FILE "ux0:/data/vitadj/vitadj-settings.txt"
 #define LANGUAGE_FILE "ux0:/data/vitadj/vitadj-language.txt"
+#define QUEUE_FILE "ux0:/data/vitadj/vitadj-queue.txt"
 #elif defined(__PSP__)
 #define SETTINGS_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-settings.txt"
 #define LANGUAGE_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-language.txt"
+#define QUEUE_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-queue.txt"
 #else
 #define SETTINGS_FILE "vitadj-settings.txt"
 #define LANGUAGE_FILE "vitadj-language.txt"
+#define QUEUE_FILE "vitadj-queue.txt"
 #endif
 static void library_filename(char *path,size_t cap){
 #ifdef __vita__
@@ -257,9 +261,9 @@ static void browser_refresh(void){browser_count=browser_selection=0;if(browser_r
  }else{browser_add("..","..",1);DIR *d=opendir(browser_path);if(!d)return;struct dirent *de;while((de=readdir(d))&&browser_count<MAX_BROWSER_ENTRIES){if(!strcmp(de->d_name,".")||!strcmp(de->d_name,".."))continue;char path[1024];size_t plen=strlen(browser_path);int n=snprintf(path,sizeof(path),"%s%s%s",browser_path,plen&&browser_path[plen-1]=='/'?"":"/",de->d_name);if(n<0||n>=(int)sizeof(path))continue;if(entry_is_directory(de,path))browser_add(de->d_name,path,1);else{if(audio_supported(de->d_name))browser_add(de->d_name,path,0);}}closedir(d);qsort(browser_entries,(size_t)browser_count,sizeof(browser_entries[0]),compare_browser);}}
 static void browser_path_remember(void){browser_saved_root[active]=browser_root;snprintf(browser_saved_path[active],sizeof(browser_saved_path[active]),"%s",browser_path);browser_state_save();}
 /* Rimette la selezione dov'era: sulla cartella da cui si esce o sull'ultimo brano caricato. */
-static char browser_last[2][1024];
+static char browser_last[2][1024];static int queue_view;
 static void browser_select(const char *path){for(int i=0;i<browser_count;i++)if(!strcmp(browser_entries[i].path,path)){browser_selection=i;return;}}
-static void browser_open(void){browser_root=browser_saved_root[active];snprintf(browser_path,sizeof(browser_path),"%s",browser_saved_path[active]);browser_refresh();browser_select(browser_last[active]);selection=browser_selection;browsing=1;}
+static void browser_open(void){browser_root=browser_saved_root[active];snprintf(browser_path,sizeof(browser_path),"%s",browser_saved_path[active]);browser_refresh();browser_select(browser_last[active]);queue_view=0;browsing=1;}
 static void browser_parent(void){if(browser_root)return;char left[1024];snprintf(left,sizeof(left),"%s",browser_path);char *slash=strrchr(browser_path,'/');if(slash&&slash>browser_path+4)*slash=0;else{browser_path[0]=0;browser_root=1;}browser_refresh();browser_select(left);browser_path_remember();}
 static void browser_activate(int n){if(n<0||n>=browser_count)return;BrowserEntry e=browser_entries[n];if(e.directory){if(browser_root){snprintf(browser_path,sizeof(browser_path),"%s",e.path);browser_root=0;}else if(!strcmp(e.name,"..")){browser_parent();return;}else snprintf(browser_path,sizeof(browser_path),"%s",e.path);browser_refresh();browser_path_remember();return;}browser_path_remember();snprintf(browser_last[active],sizeof(browser_last[active]),"%s",e.path);load(active,e.path);browsing=0;}
 static void scan(const char *name){char dir[1024];full_path(name,dir,sizeof(dir));DIR *d=opendir(dir);if(!d)return;struct dirent *e;while((e=readdir(d))&&track_count<MAX_TRACKS){if(audio_supported(e->d_name)){int k=snprintf(tracks[track_count],1024,"%s/%s",dir,e->d_name);if(k<1024)track_count++;}}closedir(d);qsort(tracks,(size_t)track_count,sizeof(tracks[0]),compare_paths);}
@@ -270,7 +274,30 @@ static void full_path(const char *in,char *out,size_t cap){
 #endif
  snprintf(out,cap,"%s",in);
 }
-static void queue_add(const char *name){char path[1024];full_path(name,path,sizeof(path));for(int i=0;i<track_count;i++)if(!strcmp(tracks[i],path)){selection=i;return;}if(track_count>=MAX_TRACKS){message("Coda piena: massimo 256 brani");return;}snprintf(tracks[track_count],sizeof(tracks[0]),"%s",path);selection=track_count++;message("Brano aggiunto alla coda");}
+/* ---- La coda: la scaletta che AUTO suona, un disco dopo l'altro. `selection` e' l'ultimo brano preso (-1: nessuno). ---- */
+static int queue_sel,queue_dirty;static Uint32 clear_asked;
+static int queue_find(const char *name){char path[1024];full_path(name,path,sizeof(path));for(int i=0;i<track_count;i++)if(!strcmp(tracks[i],path))return i;return -1;}
+/* 1 aggiunto, 0 c'era gia', -1 coda piena */
+static int queue_put(const char *name){if(queue_find(name)>=0)return 0;if(track_count>=MAX_TRACKS)return -1;full_path(name,tracks[track_count++],sizeof(tracks[0]));queue_dirty=1;return 1;}
+static void queue_add(const char *name){int k=queue_put(name);message(k>0?"Brano aggiunto alla coda":k?"Coda piena: massimo 256 brani":"Il brano e' gia' in coda");}
+static void queue_add_folder(void){int added=0,full=0;for(int i=0;i<browser_count&&!full;i++)if(!browser_entries[i].directory){int k=queue_put(browser_entries[i].path);if(k>0)added++;else if(k<0)full=1;}
+ if(full)message("Coda piena: massimo 256 brani");else{char s[96];snprintf(s,sizeof(s),T("Aggiunti alla coda: %d"),added);message(s);}}
+/* Il prossimo brano, saltando quello che sta gia' suonando. Finita la scaletta si ricomincia dall'inizio. */
+static int queue_next(const char *playing){if(!track_count)return -1;int next=0;for(int k=0;k<track_count;k++){next=(selection+1+k)%track_count;if(!playing||strcmp(tracks[next],playing))break;}return next;}
+static void queue_remove(int n){if(n<0||n>=track_count)return;memmove(tracks[n],tracks[n+1],(size_t)(track_count-n-1)*sizeof(tracks[0]));track_count--;if(selection>=n)selection--;if(queue_sel>=track_count)queue_sel=track_count?track_count-1:0;queue_dirty=1;}
+static void queue_move(int by){int a=queue_sel,b=a+by;if(a<0||a>=track_count||b<0||b>=track_count)return;static char hold[1024];memcpy(hold,tracks[a],sizeof(hold));memcpy(tracks[a],tracks[b],sizeof(hold));memcpy(tracks[b],hold,sizeof(hold));if(selection==a)selection=b;else if(selection==b)selection=a;queue_sel=b;queue_dirty=1;}
+static void queue_clear(void){Uint32 now=SDL_GetTicks();if(!track_count)return;if(!clear_asked||now-clear_asked>3000){clear_asked=now?now:1;return;}clear_asked=0;track_count=queue_sel=0;selection=-1;queue_dirty=1;}
+/* Coda vuota e AUTO acceso: si prendono i brani della cartella di quello che suona, o quella della musica. */
+static void queue_fallback(void){if(track_count)return;char dir[1024];snprintf(dir,sizeof(dir),"%s",music_dir);for(int i=0;i<2;i++)if(view[i].track&&view[i].track->path[0]&&(view[i].playing||!view[1-i].playing)){char *slash;snprintf(dir,sizeof(dir),"%s",view[i].track->path);slash=strrchr(dir,'/');if(slash)*slash=0;}scan(dir);selection=-1;for(int i=0;i<2;i++)if(view[i].track&&view[i].playing&&queue_find(view[i].track->path)>=0)selection=queue_find(view[i].track->path);}
+/* AUTO acceso coi dischi fermi: parte il brano gia' pronto sul deck, altrimenti il primo della coda che esiste ancora. */
+static void queue_start(void){
+ snapshot();for(int i=0;i<2;i++)if(view[i].playing||decks[i].job||decks[i].changing)return;
+ audio_lock(&audio);AudioDeck *d=&audio.deck[active];int ready=d->track&&d->position<d->track->frames-DJ_RATE*10.;if(ready)d->playing=1;audio.cross=(float)active;audio_unlock(&audio);if(ready)return;
+ for(int k=0;k<track_count&&!decks[active].job;k++){selection=queue_next(NULL);load(active,tracks[selection]);}
+}
+static void queue_save(void){queue_dirty=0;FILE *f=fopen(QUEUE_FILE,"w");if(!f)return;for(int i=0;i<track_count;i++)fprintf(f,"%s\n",tracks[i]);fclose(f);}
+static void queue_load(void){track_count=0;selection=-1;FILE *f=fopen(QUEUE_FILE,"r");if(!f)return;char line[1100];while(track_count<MAX_TRACKS&&fgets(line,sizeof(line),f)){line[strcspn(line,"\r\n")]=0;if(line[0]&&strlen(line)<sizeof(tracks[0]))snprintf(tracks[track_count++],sizeof(tracks[0]),"%.1023s",line);}fclose(f);}
+static void list_key(SDL_Keycode key);static void list_click(int x,int y);
 static int decode_job(void *data){LoadJob *j=data;
 #ifdef __PSP__
  sceKernelChangeThreadPriority(sceKernelGetThreadId(),48);/* SDL qui sbaglia: LOW sulla PSP vorrebbe dire quasi il massimo */
@@ -354,7 +381,7 @@ static void action(SDL_Keycode key,int shifted){
  if(key==SDLK_ESCAPE){if(help)help=0;else if(config)config=0;else if(browsing)browsing=0;else running=0;return;}
  if((config||(help&&HANDHELD_ACTIVE))&&(key==SDLK_LEFT||key==SDLK_RIGHT)){language_step(key==SDLK_RIGHT?1:-1);return;}
  if(key==SDLK_F1||key==SDLK_h){help=!help;return;}
- if(browsing){if(key==SDLK_UP&&browser_selection>0)browser_selection--;if(key==SDLK_DOWN&&browser_selection+1<browser_count)browser_selection++;if(key==SDLK_q&&browser_selection<browser_count&&!browser_entries[browser_selection].directory)queue_add(browser_entries[browser_selection].path);if(key==SDLK_RETURN)browser_activate(browser_selection);if(key==SDLK_BACKSPACE||key==SDLK_LEFT){if(browser_root)browsing=0;else browser_parent();}if(key==SDLK_RIGHT&&browser_count)browser_activate(browser_selection);return;}
+ if(browsing){list_key(key);return;}
  if(key>=SDLK_1&&key<=SDLK_8){pad((int)(key-SDLK_1),shifted);return;}
  switch(key){case SDLK_TAB:active=1-active;break;case SDLK_l:case SDLK_RETURN:choose_file();break;case SDLK_b:browser_open();break;
  case SDLK_SPACE:toggle();break;case SDLK_s:stop_deck();break;case SDLK_c:cue(shifted);break;case SDLK_y:sync_deck();break;case SDLK_x:if(HANDHELD_ACTIVE)expanded=!expanded;break;
@@ -405,7 +432,7 @@ static void click(int x,int y,int shifted){
  int n;
  if(help){help=0;return;}
  if(config){if(x<170||x>854||y<155||y>618){config=0;return;}if(y>270&&y<310)fullscreen();if(y>320&&y<360)record_toggle();if(y>370&&y<410)save_settings();if(y>420&&y<460){audio_lock(&audio);audio.master=.8f;audio.cross=.5f;for(int i=0;i<2;i++){audio.deck[i].gain=audio.deck[i].volume=audio.deck[i].pitch=1;audio.deck[i].sweep=0;audio.deck[i].kill=0;for(int j=0;j<3;j++)audio.deck[i].eq[j]=1;}audio_unlock(&audio);message("Mixer ripristinato");}if(y>470&&y<510)language_step(1);return;}
- if(browsing){if(y>=174&&y<198&&x<220){if(browser_root)browsing=0;else browser_parent();return;}if(y>=200&&y<541&&x>180&&x<840){int first=browser_selection>9?browser_selection-9:0;int k=first+(y-200)/31;if(k<browser_count){browser_selection=k;browser_activate(k);}}else if(y<170||y>600)browsing=0;return;}
+ if(browsing){list_click(x,y);return;}
  for(int i=0;i<2;i++){int dx=661*i,lx=x-dx;
   if(lx>=13&&lx<350&&y>=94&&y<125){active=i;choose_file();return;}
   if(abs(lx-323)<24&&y>=PC_PITCH_Y-8&&y<=PC_PITCH_Y+PC_PITCH_H+8){active=i;begin_drag(2+i,x,y);return;}
@@ -480,7 +507,7 @@ static void mouse_coordinates(int px,int py,float *x,float *y){
 
 static float ease(float x){x=clamp(x,0,1);return x*x*(3-2*x);}
 static void update(float dt){
- for(int i=0;i<2;i++){DeckUI *u=&decks[i];if(u->job&&SDL_AtomicGet(&u->job->done)){LoadJob *j=u->job;SDL_WaitThread(j->thread,NULL);u->job=NULL;if(j->result){queue_add(j->path);u->next=j->result;library_load_track(u->next,&u->next_cue,u->next_hot);u->changing=1;auto_used[i]=0;auto_failures=0;u->autoplay=j->autoplay;u->time=0;audio_lock(&audio);audio_scratch_end(&audio.deck[i]);audio.deck[i].playing=0;gestures[i].source=0;audio_unlock(&audio);}else{message(j->error);if(automix&&auto_target==i){auto_target=-1;auto_used[i]=1;if(++auto_failures>=track_count){automix_stop();message("Automix fermato: nessun brano leggibile");}}}free(j);}
+ for(int i=0;i<2;i++){DeckUI *u=&decks[i];if(u->job&&SDL_AtomicGet(&u->job->done)){LoadJob *j=u->job;SDL_WaitThread(j->thread,NULL);u->job=NULL;if(j->result){int place=queue_find(j->path);if(place>=0)selection=place;u->next=j->result;library_load_track(u->next,&u->next_cue,u->next_hot);u->changing=1;auto_used[i]=0;auto_failures=0;u->autoplay=j->autoplay;u->time=0;audio_lock(&audio);audio_scratch_end(&audio.deck[i]);audio.deck[i].playing=0;gestures[i].source=0;audio_unlock(&audio);}else{message(j->error);if(automix&&auto_target==i){auto_target=-1;auto_used[i]=1;if(++auto_failures>=track_count){automix_stop();message("Automix fermato: nessun brano leggibile");}}}free(j);}
  if(u->changing){float old=u->time;u->time+=dt;if(old<1.7f&&u->time>=1.7f){library_store_deck(i);Track *incoming=u->next;track_free(audio_install(&audio,i,incoming));u->next=NULL;audio_lock(&audio);audio.deck[i].cue=u->next_cue;memcpy(audio.deck[i].hot,u->next_hot,sizeof(u->next_hot));audio_unlock(&audio);}
  if(u->time>=3.2f){u->changing=0;audio_lock(&audio);audio.deck[i].playing=u->autoplay;audio_unlock(&audio);message(u->autoplay?T("Brano in riproduzione"):automix?T("Automix: prossimo brano pronto"):T("Brano pronto: premi PLAY quando vuoi"));}}
  }
@@ -495,7 +522,7 @@ static void update(float dt){
     if(auto_fade_active){auto_elapsed+=dt;float progress=ease(auto_elapsed/auto_duration);audio.cross=auto_from+(auto_to-auto_from)*progress;if(auto_elapsed>=auto_duration){src->playing=0;active=target;auto_used[source]=1;auto_target=-1;auto_fade_active=0;auto_return=target;auto_pitch=dst->pitch;}}
     audio_unlock(&audio);}}
   else{int src=mix_cross<=.5f?0:1;if(!view[src].playing&&view[1-src].playing)src=1-src;View *v=&view[src];float bpm=v->track&&v->track->bpm>0?v->track->bpm*v->pitch:120;double phrase=16.*60./fmaxf(60,bpm),lead=phrase+60.;/* un minuto di anticipo: sulla Vita un brano puo' metterci piu' di 15 secondi a caricarsi */double remaining=v->track&&v->pitch>0?fmax(0,(v->track->frames-v->position)/(DJ_RATE*v->pitch)):INFINITY;
-   if(v->track&&v->playing&&!v->loop&&remaining<lead){int target=1-src;if((!view[target].track||auto_used[target])&&!decks[target].job&&!decks[target].changing&&track_count){int next=selection%track_count;for(int k=0;k<track_count;k++){next=(selection+k+1)%track_count;if(strcmp(tracks[next],v->track->path))break;}selection=next;automix_loading[target]=1;load(target,tracks[next]);auto_used[target]=0;}
+   if(v->track&&v->playing&&!v->loop&&remaining<lead){int target=1-src;if((!view[target].track||auto_used[target])&&!decks[target].job&&!decks[target].changing&&track_count){int next=queue_next(v->track->path);selection=next;automix_loading[target]=1;load(target,tracks[next]);auto_used[target]=0;}
     /* Coda vuota: meglio lasciar finire il brano che rimettere quello appena suonato. */
     if((view[target].track&&!auto_used[target])||decks[target].job||decks[target].changing){auto_target=target;auto_elapsed=0;auto_fade_active=0;audio_lock(&audio);audio.deck[target].playing=0;audio_unlock(&audio);}}
   }
@@ -503,6 +530,7 @@ static void update(float dt){
  /* Finita la dissolvenza il brano torna pian piano alla sua velocita'; se il DJ tocca il pitch, comanda lui. */
  if(auto_return>=0&&!auto_fade_active){audio_lock(&audio);AudioDeck *d=&audio.deck[auto_return];if(!automix||d->pitch!=auto_pitch||d->pitch==1)auto_return=-1;else{float step=dt*.002f;d->pitch=fabsf(d->pitch-1)<=step?1:d->pitch+(d->pitch<1?step:-step);auto_pitch=d->pitch;}audio_unlock(&audio);}
  if(recording.file){if(!recording_flush(&recording,&audio)||record_overflow){recording_stop(&recording,&audio);message("Registrazione interrotta: disco o buffer non disponibili");}}
+ if(queue_dirty&&!browsing)queue_save();
  if(status_time>0)status_time-=dt;
 }
 static ArmPoint scale_arm_point(ArmPoint p,int i,float scale){float oldcx=124.f+661.f*i,cx,cy,size;platter_layout(i,&cx,&cy,&size);(void)size;float direction=i?-1.f:1.f;return (ArmPoint){cx+direction*(p.x-oldcx)*scale,cy+(p.y-234.f)*scale};}
@@ -540,6 +568,56 @@ static void horizontal_fader(int x0,int x1,int y,float value,const char *caption
  fill(x0,y-4,x1-x0,8,17,23,20);int x=x0+(int)(clamp(value,0,1)*(x1-x0));fill(x-9,y-23,18,46,26,31,27);for(int k=-6;k<=6;k++){color(169-k*4,179-k*4,155-k*4,255);SDL_RenderDrawLine(renderer,x+k,y-20,x+k,y+20);}if(caption)label(caption,(SDL_Rect){x0,y+23,x1-x0,20},white,1);
 }
 /* Filtro del deck: il segno sta al centro quando non fa niente. */
+/* ---- L'elenco a schermo: i brani di una cartella oppure la coda. Uguale su PC e console, cambiano solo le misure. ---- */
+typedef struct {SDL_Rect box,top,foot;int x,w,y,h,rows;} ListLayout;
+static ListLayout list_layout(void){
+ if(HANDHELD_ACTIVE)return (ListLayout){{83,48,794,444},{640,54,221,30},{99,448,762,36},99,762,116,32,10};
+ return (ListLayout){{160,140,704,480},{640,148,204,26},{180,560,660,34},180,660,204,31,11};
+}
+static int list_count(void){return queue_view?track_count:browser_count;}
+static int *list_place(void){return queue_view?&queue_sel:&browser_selection;}
+static int list_first(int rows){int n=list_count()-rows,first=*list_place()-rows+2;if(first>n)first=n;return first<0?0:first;}
+static void list_switch(void){queue_view=!queue_view;clear_asked=0;if(queue_view){queue_sel=queue_next(NULL);if(queue_sel<0)queue_sel=0;}}
+static void list_back(void){if(queue_view)list_switch();else if(browser_root)browsing=0;else browser_parent();}
+static void list_page(int by){int *n=list_place(),last=list_count()-1;*n+=by*9;if(*n>last)*n=last;if(*n<0)*n=0;}
+/* I comandi in fondo, nell'ordine in cui sono disegnati. */
+static void list_do(int k){
+ if(k!=4)clear_asked=0;
+ if(!queue_view){if(k==0)browser_activate(browser_selection);else if(k==1){if(browser_selection<browser_count&&!browser_entries[browser_selection].directory)queue_add(browser_entries[browser_selection].path);}else if(k==2)queue_add_folder();else list_back();return;}
+ if(k==0){if(queue_sel<track_count){selection=queue_sel;load(active,tracks[queue_sel]);browsing=0;}}else if(k==1)queue_remove(queue_sel);else if(k==4)queue_clear();else queue_move(k==2?-1:1);
+}
+static void list_key(SDL_Keycode key){
+ int *n=list_place();if(key!=SDLK_x)clear_asked=0;
+ switch(key){case SDLK_UP:if(*n>0)--*n;break;case SDLK_DOWN:if(*n+1<list_count())++*n;break;
+ case SDLK_RETURN:list_do(0);break;case SDLK_RIGHT:if(!queue_view)list_do(0);break;case SDLK_LEFT:case SDLK_BACKSPACE:list_back();break;
+ case SDLK_q:list_do(1);break;case SDLK_DELETE:if(queue_view)list_do(1);break;case SDLK_x:list_do(queue_view?4:2);break;case SDLK_a:if(!queue_view)list_do(2);break;
+ case SDLK_PAGEUP:if(queue_view)list_do(2);else list_page(-1);break;case SDLK_PAGEDOWN:if(queue_view)list_do(3);else list_page(1);break;
+ case SDLK_l:case SDLK_c:list_switch();break;default:break;}
+}
+static void list_click(int x,int y){
+ ListLayout l=list_layout();int n;if(!inside(l.box,x,y)){browsing=0;return;}
+ if(inside(l.top,x,y)){list_switch();return;}
+ if((n=cell_at(l.foot,queue_view?5:4,x,y))>=0){list_do(n);return;}
+ if(y>=l.y&&y<l.y+l.rows*l.h&&x>=l.x&&x<l.x+l.w){n=list_first(l.rows)+(y-l.y)/l.h;if(n<list_count()){*list_place()=n;clear_asked=0;if(!queue_view)browser_activate(n);}}
+ else if(!queue_view&&y<l.y)list_back();
+}
+static void list_draw(void){
+ ListLayout l=list_layout();char s[1100];fill(l.box.x,l.box.y,l.box.w,l.box.h,7,13,16);color(68,226,157,255);SDL_RenderDrawRect(renderer,&l.box);
+ int title=l.box.y+(HANDHELD_ACTIVE?11:15),under=l.y-(HANDHELD_ACTIVE?29:27),next=queue_next(view[active].playing&&view[active].track?view[active].track->path:NULL);
+ if(queue_view){snprintf(s,sizeof(s),T("CODA - BRANI: %d"),track_count);text(s,l.x+4,title,green,0);}else text(active?T("SCEGLI IL BRANO - DECK B"):T("SCEGLI IL BRANO - DECK A"),l.x+4,title,green,0);
+ clipped(queue_view?T("AUTO suona la coda, un disco dopo l'altro"):browser_root?T("MEMORIE DISPONIBILI"):browser_path,l.x+4,under,l.w-12,24,white,1);
+ char other[64];if(queue_view)snprintf(other,sizeof(other),"%s %s",HANDHELD_ACTIVE?"\xe2\x96\xb3":"C",T("BRANI"));else snprintf(other,sizeof(other),T("%s CODA (%d)"),HANDHELD_ACTIVE?"\xe2\x96\xb3":"C",track_count);box_button(other,l.top,0,1);
+ int first=list_first(l.rows),count=list_count(),here=*list_place();
+ for(int j=first;j<count&&j<first+l.rows;j++){int y=l.y+(j-first)*l.h;if(j==here)fill(l.x,y,l.w-10,l.h-2,32,72,63);
+  if(!queue_view){clipped(browser_entries[j].name,l.x+9,y+2,l.w-26,l.h-4,white,0);continue;}
+  const char *name=strrchr(tracks[j],'/');snprintf(s,sizeof(s),"%d.",j+1);clipped(s,l.x+9,y+2,50,l.h-4,j==next?green:white,0);snprintf(s,sizeof(s),"%s%.1000s",j==next?"\xe2\x96\xb6 ":"",name?name+1:tracks[j]);char *dot=strrchr(s,'.');if(dot&&dot!=s)*dot=0;clipped(s,l.x+62,y+2,l.w-80,l.h-4,j==next?green:white,0);}
+ if(queue_view&&!count)label(T("La coda e' vuota"),(SDL_Rect){l.x,l.y+l.h*4,l.w,l.h},white,0);
+ if(count>l.rows){int whole=l.rows*l.h,tall=whole*l.rows/count;fill(l.x+l.w-5,l.y,5,whole,20,30,30);fill(l.x+l.w-5,l.y+(whole-tall)*first/(count-l.rows),5,tall,75,230,165);}
+ /* Sulle console i tasti si mostrano coi loro simboli: corti, e uguali in tutte le lingue. */
+ static const char *keys[2][2][5]={{{"\xe2\x9c\x95","\xe2\x96\xa1","START","\xe2\x97\x8b",""},{"\xe2\x9c\x95","\xe2\x96\xa1","L","R","START"}},{{"INVIO","Q","A","ESC",""},{"INVIO","CANC","PGUP","PGDN","X"}}};
+ const char *what[2][5]={{browser_selection<browser_count&&!browser_entries[browser_selection].directory?T("CARICA"):T("APRI"),T("IN CODA"),T("TUTTI"),T("INDIETRO"),""},{T("CARICA"),T("TOGLI"),T("SU"),T("GIU'"),clear_asked&&SDL_GetTicks()-clear_asked<3000?T("SICURO?"):T("SVUOTA")}};
+ for(int k=0;k<(queue_view?5:4);k++){snprintf(s,sizeof(s),KEYS_ONLY?"%s %s":"%s  %s",T(keys[!HANDHELD_ACTIVE][queue_view][k]),what[queue_view][k]);box_button(s,cell(l.foot,queue_view?5:4,k),k==4&&clear_asked&&SDL_GetTicks()-clear_asked<3000,1);}
+}
 /* Le guide, in italiano: le altre lingue sono in lang.c. */
 static const char *const vita_help[]={"CROCE play/pausa   CERCHIO cue   QUADRATO sync   TRIANGOLO brano",
  "L deck A   R deck B   START apre e chiude i pad",
@@ -686,7 +764,7 @@ static void render_vita(SDL_Texture **discs,float dt){
  box_button(expanded?T("CHIUDI PAD"):T("APRI PAD"),v_bottom(0),expanded,0);snprintf(s,sizeof(s),T("CAMBIA DECK: %c"),active?'B':'A');box_button(s,v_bottom(1),0,0);box_button(T("SCEGLI BRANO"),v_bottom(2),browsing,0);
  label(status_time>0?status:KEYS_ONLY?T("START play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano"):T("CROCE play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano"),(SDL_Rect){12,488,936,24},green,1);label(KEYS_ONLY?T("FRECCE scegli   X premi   L+frecce filtro/pitch   R+frecce cross/volume   SELECT aiuto"):T("L deck A   R deck B   START apre i pad   SELECT aiuto   SELECT + tasto: altri comandi"),(SDL_Rect){12,512,936,24},white,1);
  focus_draw();
- if(browsing){fill(83,48,794,444,7,13,16);color(68,226,157,255);SDL_Rect box={83,48,794,444};SDL_RenderDrawRect(renderer,&box);text(active?T("SCEGLI IL BRANO - DECK B"):T("SCEGLI IL BRANO - DECK A"),103,59,green,0);char location[1100];snprintf(location,sizeof(location),"%s",browser_root?T("MEMORIE DISPONIBILI"):browser_path);clipped(location,103,87,750,24,white,1);int first=browser_selection>8?browser_selection-8:0;for(int j=first;j<browser_count&&j<first+10;j++){int row=j-first,y=116+row*32;if(j==browser_selection)fill(99,y,762,30,32,72,63);clipped(browser_entries[j].name,108,y+2,744,28,white,0);}label(T("CROCE apre o carica   QUADRATO mette in coda   CERCHIO indietro"),(SDL_Rect){99,446,762,34},white,1);}
+ if(browsing)list_draw();
  if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text(T("VITA DJ - COMANDI"),98,62,green,0);char language[120];snprintf(language,sizeof(language),T("LINGUA: %s"),lang_label());fill(490,56,384,34,20,44,40);label(language,(SDL_Rect){520,60,324,26},green,1);label("<",(SDL_Rect){494,60,24,26},white,0);label(">",(SDL_Rect){846,60,24,26},white,0);if(KEYS_ONLY)for(int k=0;k<12;k++)label_left(T(psp_help[k]),(SDL_Rect){100,98+k*32,770,28});else for(int k=0;k<14;k++)label_left(T(vita_help[k]),(SDL_Rect){100,94+k*28,770,24});}
  SDL_RenderPresent(renderer);
 }
@@ -704,7 +782,7 @@ static void click_vita(int x,int y,int shifted){
  int n;
  if((help||config)&&x>=490&&x<=884&&y>=48&&y<92){language_step(1);return;}
  if(help||config){help=config=0;return;}
- if(browsing){if(x<83||x>877||y<112||y>442){if(browser_root)browsing=0;else browser_parent();return;}n=(browser_selection>8?browser_selection-8:0)+(y-116)/32;if(y>=116&&n<browser_count){browser_selection=n;browser_activate(n);}return;}
+ if(browsing){list_click(x,y);return;}
  for(int i=0;i<2;i++){
   if(y>=4&&y<37&&(x<480)==(i==0)){seek_fraction(i,(x-(i?484:8))/468.f);return;}
   if(inside(v_title(i),x,y)){active=i;choose_file();return;}
@@ -751,7 +829,7 @@ static void render(SDL_Texture **discs,float dt){
  static const char *bar[]={"BRANO / L","REC / R","AUTOMIX / A","CUFFIA A","CUFFIA B","CONFIG / P","AIUTO / F1"};int on[]={picker_deck>=0,recording.file!=NULL,automix,audio.split_cue&&audio.cue_deck==0,audio.split_cue&&audio.cue_deck==1,config,help};for(int k=0;k<7;k++)box_button(T(bar[k]),cell(pc_bar(),7,k),on[k],1);
  snprintf(s,sizeof(s),T("DECK %c ATTIVO"),active?'B':'A');label(s,(SDL_Rect){362,624,301,22},green,0);label(status_time>0?status:automix?T("Automix attivo"):T("Pronto"),(SDL_Rect){362,654,301,20},white,1);label(T("TAB deck   SPAZIO play   C cue   Y sync"),(SDL_Rect){362,680,301,18},white,1);label(T("F1 tutti i comandi"),(SDL_Rect){362,702,301,18},white,1);
 
- if(browsing){fill(160,140,704,480,9,16,20);text(active?T("SCEGLI IL BRANO - DECK B"):T("SCEGLI IL BRANO - DECK A"),183,158,green,0);char location[1100];snprintf(location,sizeof(location),"%s",browser_root?T("MEMORIE DISPONIBILI"):browser_path);clipped(location,183,176,650,19,white,1);int first=browser_selection>9?browser_selection-9:0;for(int j=first;j<browser_count&&j<first+11;j++){int y=200+(j-first)*31;if(j==browser_selection)fill(180,y,660,29,33,76,68);char label[280];snprintf(label,sizeof(label),"%s",browser_entries[j].name);clipped(label,185,y+3,650,26,white,0);}text(T("SU/GIU: scorri  DESTRA/INVIO: apri o carica  SINISTRA: indietro"),183,550,white,1);}
+ if(browsing)list_draw();
  if(config){fill(170,155,684,463,10,20,23);text(T("CONFIGURAZIONE PC"),195,179,green,0);char s[160];snprintf(s,sizeof(s),T("Audio: %s - stereo %d Hz - PCM float"),SDL_GetCurrentAudioDriver()?SDL_GetCurrentAudioDriver():T("non disponibile"),DJ_RATE);text(s,195,217,white,1);button(T("SCHERMO INTERO / F"),195,275,625,33,0);button(recording.file?T("FERMA E SALVA REGISTRAZIONE"):T("REGISTRA IL MIX IN WAV"),195,325,625,33,recording.file!=NULL);button(T("SALVA VOLUMI, EQ E CROSSFADER"),195,375,625,33,0);button(T("RIPRISTINA MIXER"),195,425,625,33,0);text(T("Uscita audio: dispositivo predefinito del sistema."),195,530,white,1);char language[120];snprintf(language,sizeof(language),T("LINGUA: %s"),lang_label());button(language,195,475,625,33,0);text(T("Clic fuori dal pannello o ESC per chiudere."),195,570,white,1);}
  if(help){fill(100,112,824,545,9,18,23);text(T("VITA DJ - COMANDI PC"),122,129,green,0);for(int i=0;i<16;i++)text(T(pc_help[i]),122,173+i*29,white,1);}
  SDL_RenderPresent(renderer);
@@ -904,7 +982,7 @@ static void controller_event(const SDL_Event *e){
  if((e->type==SDL_CONTROLLERBUTTONDOWN||e->type==SDL_CONTROLLERBUTTONUP)&&keys_event(e->cbutton.button,e->type==SDL_CONTROLLERBUTTONDOWN))return;
  if(KEYS_ONLY&&e->type==SDL_CONTROLLERAXISMOTION&&e->caxis.axis<=SDL_CONTROLLER_AXIS_LEFTY){keys_stick(e->caxis.axis,e->caxis.value);return;}
  if(e->type==SDL_CONTROLLERAXISMOTION){if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)controller_stick_axis(0,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)controller_stick_axis(0,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTX)controller_stick_axis(1,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTY)controller_stick_axis(1,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERLEFT||e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT)controller_trigger(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT,e->caxis.value);}
- else if(e->type==SDL_CONTROLLERBUTTONDOWN){if(select_held&&!browsing&&select_button(e->cbutton.button))select_used=1;else switch(e->cbutton.button){case SDL_CONTROLLER_BUTTON_A:action(browsing?SDLK_RETURN:SDLK_SPACE,0);break;case SDL_CONTROLLER_BUTTON_B:/* Mai chiudere il programma con un tasto che si preme per sbaglio. */if(browsing)action(browser_root?SDLK_ESCAPE:SDLK_LEFT,0);else if(help||config)help=config=0;else cue(select_held);select_used=1;break;case SDL_CONTROLLER_BUTTON_X:action(browsing?SDLK_q:SDLK_y,0);break;case SDL_CONTROLLER_BUTTON_Y:action(SDLK_l,0);break;case SDL_CONTROLLER_BUTTON_START:action(SDLK_x,0);break;case SDL_CONTROLLER_BUTTON_DPAD_UP:action(SDLK_UP,0);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:action(SDLK_DOWN,0);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:action(SDLK_LEFT,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action(SDLK_RIGHT,0);break;case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(!browsing&&trigger_level[0]<.05f)active=0;break;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(!browsing&&trigger_level[1]<.05f)active=1;break;case SDL_CONTROLLER_BUTTON_BACK:select_held=1;select_used=0;break;default:break;}}
+ else if(e->type==SDL_CONTROLLERBUTTONDOWN){if(select_held&&!browsing&&select_button(e->cbutton.button))select_used=1;else switch(e->cbutton.button){case SDL_CONTROLLER_BUTTON_A:action(browsing?SDLK_RETURN:SDLK_SPACE,0);break;case SDL_CONTROLLER_BUTTON_B:/* Mai chiudere il programma con un tasto che si preme per sbaglio. */if(browsing)action(SDLK_LEFT,0);else if(help||config)help=config=0;else cue(select_held);select_used=1;break;case SDL_CONTROLLER_BUTTON_X:action(browsing?SDLK_q:SDLK_y,0);break;case SDL_CONTROLLER_BUTTON_Y:action(SDLK_l,0);break;case SDL_CONTROLLER_BUTTON_START:action(SDLK_x,0);break;case SDL_CONTROLLER_BUTTON_DPAD_UP:action(SDLK_UP,0);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:action(SDLK_DOWN,0);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:action(SDLK_LEFT,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action(SDLK_RIGHT,0);break;case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(browsing)action(SDLK_PAGEUP,0);else if(trigger_level[0]<.05f)active=0;break;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(browsing)action(SDLK_PAGEDOWN,0);else if(trigger_level[1]<.05f)active=1;break;case SDL_CONTROLLER_BUTTON_BACK:select_held=1;select_used=0;break;default:break;}}
  else if(e->type==SDL_CONTROLLERBUTTONUP&&e->cbutton.button==SDL_CONTROLLER_BUTTON_BACK){if(!select_used&&!browsing)help=!help;select_held=0;}
 }
 int main(int argc,char **argv){
@@ -963,7 +1041,7 @@ int main(int argc,char **argv){
  if(!font||!small||!discs[0]||!discs[1]||!platter_base_texture){fprintf(stderr,"Assets mancanti\n");return 1;}
  language_load();
  if(!audio_init(&audio,NULL)){fprintf(stderr,"Audio: %s\n",SDL_GetError());message("Audio non disponibile: controlla l'uscita del sistema");}
- audio_lock(&audio);restore_settings();audio_unlock(&audio);full_path(dir,music_dir,sizeof(music_dir));for(int i=0;i<2;i++){snprintf(browser_saved_path[i],sizeof(browser_saved_path[i]),"%s",music_dir);DIR *m=opendir(music_dir);browser_saved_root[i]=m==NULL;if(m)closedir(m);}browser_state_load();scan(dir);decks[0].parked=decks[1].parked=1;for(int i=0;i<2;i++)for(int j=0;j<8;j++)decks[i].next_hot[j]=-1;
+ audio_lock(&audio);restore_settings();audio_unlock(&audio);full_path(dir,music_dir,sizeof(music_dir));for(int i=0;i<2;i++){snprintf(browser_saved_path[i],sizeof(browser_saved_path[i]),"%s",music_dir);DIR *m=opendir(music_dir);browser_saved_root[i]=m==NULL;if(m)closedir(m);}browser_state_load();queue_load();decks[0].parked=decks[1].parked=1;for(int i=0;i<2;i++)for(int j=0;j<8;j++)decks[i].next_hot[j]=-1;
  for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);break;}
  if(smoke){Track *t=calloc(1,sizeof(*t));if(!t)return 1;t->frames=DJ_RATE*10;t->pcm=calloc(t->frames*2,sizeof(int16_t));if(!t->pcm){track_free(t);return 1;}for(int i=0;i<DJ_WAVE;i++)t->wave[i]=.16f+.8f*fabsf(sinf(i*.071f)*sinf(i*.013f));snprintf(t->name,sizeof(t->name),"Demo.mp3");decks[0].next=t;decks[0].changing=decks[0].autoplay=1;}
  Uint32 previous=SDL_GetTicks();int frames=0;

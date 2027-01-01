@@ -21,7 +21,10 @@ int main(int argc,char **argv){
   for(size_t k=0;k<sizeof psp_help/sizeof*psp_help;k++)vedi("guida PSP troppo larga",tr(psp_help[k]),largo(psp,tr(psp_help[k]))*2<=770*1.15);
   static const char *basso[]={"CROCE play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","L deck A   R deck B   START apre i pad   SELECT aiuto   SELECT + tasto: altri comandi"},*bpsp[]={"START play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","FRECCE scegli   X premi   L+frecce filtro/pitch   R+frecce cross/volume   SELECT aiuto"};
   for(int k=0;k<2;k++){vedi("riga Vita in basso",tr(basso[k]),largo(vita,tr(basso[k]))<=936);vedi("riga PSP in basso",tr(bpsp[k]),largo(psp,tr(bpsp[k]))*2<=942);}
-  vedi("elenco PC",lang_code(l),largo(pc,tr("SU/GIU: scorri  DESTRA/INVIO: apri o carica  SINISTRA: indietro"))<=660);}
+  /* simboli dei tasti nel carattere, e comandi dell'elenco che si leggono senza stringersi troppo */
+  static const Uint32 simboli[]={0x2715,0x25a1,0x25b3,0x25cb,0x25b6};for(int k=0;k<5;k++)vedi("simbolo","tasti",TTF_GlyphIsProvided32(pc,simboli[k]));
+  static const char *piede[]={"IN CODA","TUTTI","INDIETRO","CARICA","TOGLI","SU","GIU'","SVUOTA"},*con[]={"\u25a1","START","\u25cb","\u2715","\u25a1","L","R","START"};
+  for(int k=0;k<8;k++){char r[90];snprintf(r,sizeof r,"%s  %s",con[k],tr(piede[k]));int posto=(k<3?187:149)-6;vedi("comando Vita stretto",r,largo(vita,r)<=posto*1.2);vedi("comando PSP stretto",r,largo(psp,r)*2<=posto*1.2);}}
  sistema("it_IT.UTF-8",LANG_IT);sistema("en_US.UTF-8",LANG_EN);sistema("es_MX.UTF-8",LANG_ES);sistema("fr_CA.UTF-8",LANG_FR);sistema("de_AT.UTF-8",LANG_DE);sistema("pt_BR.UTF-8",LANG_PT);sistema("ja_JP.UTF-8",LANG_EN);sistema("C",LANG_EN);
  /* scelta a mano, salvata e riletta; dopo l'ultima si torna all'automatica */
  setenv("LANG","de_DE.UTF-8",1);setenv("LC_ALL","de_DE.UTF-8",1);remove(LANGUAGE_FILE);language_load();vedi("senza file","automatica",lang_choice()==-1&&lang_now()==LANG_DE);

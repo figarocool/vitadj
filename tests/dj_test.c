@@ -31,5 +31,10 @@ int main(int argc,char **argv){
   for(double end=now_s+400;changes<5&&now_s<end;){step();if(auto_fade_active&&!fading){fading=1;began=now_s;}if(fading&&auto_fade_active){truth(0);truth(1);double ratio=true_bpm[0]/true_bpm[1];if(ratio>.9&&ratio<1.12)worst=fmax(worst,beat_error());}
    if(fading&&!auto_fade_active){fading=0;changes++;assert(strcmp(last,audio.deck[active].track->path));snprintf(last,sizeof(last),"%s",audio.deck[active].track->path);assert(now_s-began>5.5);assert(fabsf(audio.deck[active].pitch-1)<=.121f);}}
   printf("  automix, caricamento %d s: %d cambi, battute entro %.1f ms\n",decode_ms/1000,changes,worst);assert(changes==5&&worst<15);automix_stop();}
+ /* AUTO coi dischi fermi: parte da solo dalla coda, saltando un file che non c'e' piu' */
+ decode_ms=0;while(decks[0].job||decks[0].changing||decks[1].job||decks[1].changing)step();
+ for(int i=0;i<2;i++){audio.deck[i].playing=0;audio.deck[i].position=audio.deck[i].track->frames-5;}active=1;char primo[1024];snprintf(primo,sizeof(primo),"%s",tracks[0]);snprintf(tracks[0],sizeof(tracks[0]),"/sparito.mp3");selection=-1;step();automix_toggle();go(8);
+ assert(audio.deck[1].playing&&!strcmp(audio.deck[1].track->path,tracks[1])&&audio.cross==1);automix_stop();
+ audio.deck[1].playing=0;step();Track *pronto=audio.deck[1].track;automix_toggle();go(1);assert(audio.deck[1].playing&&audio.deck[1].track==pronto);automix_stop();snprintf(tracks[0],sizeof(tracks[0]),"%s",primo);
  SDL_Quit();puts("DJ tests passed: beat grid, sync, cue, headphone cue, automix with slow loading");fflush(stdout);_Exit(0);
 }

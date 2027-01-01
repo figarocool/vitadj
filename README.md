@@ -59,7 +59,8 @@ cmake --build build
 - Dry/wet e bypass separati per A/B; reset individuale. Scheda FX: selezione A/B, feedback, tempo delay 40–950 ms e TAGLIO, la frequenza degli effetti passa-basso e passa-alto. EQ centrale: il titolo indica il deck e permette di cambiarlo con un clic.
 - **Scratch con mouse, touch e stick analogici**: tieni premuto/defletti e muovi il controllo associato al piatto in senso orario o antiorario; stick sinistro controlla A, destro B, il centro rilascia il disco. Il playhead segue il movimento anche al contrario. Il mapping stick è aggiunto ma va ancora provato sulla Vita reale.
 - Otto campioni globali di 2 secondi, indipendenti dal brano sorgente dopo la cattura. Un tocco lo fa partire, un altro lo ferma.
-- Automix: prepara il brano seguente con almeno un minuto di anticipo, poi negli ultimi 16 beat lo fa entrare a tempo. Dopo la dissolvenza il brano torna piano alla sua velocità. Se i tempi distano più del 12% fa una dissolvenza di 6 secondi a velocità naturale. Con elenco interno avanza alla traccia successiva.
+- Automix: prepara il brano seguente con almeno un minuto di anticipo, poi negli ultimi 16 beat lo fa entrare a tempo. Dopo la dissolvenza il brano torna piano alla sua velocità. Se i tempi distano più del 12% fa una dissolvenza di 6 secondi a velocità naturale. Segue l'ordine della coda e in fondo ricomincia. Se i dischi sono fermi parte da solo; se la coda è vuota usa i brani della cartella di quello che suona.
+- Coda: una scaletta di al massimo 256 brani, da riordinare, che si ritrova riaccendendo. Il triangolino verde segna il prossimo brano.
 - Registrazione WAV stereo a 44,1 kHz in `recordings/`, senza sovrascrivere registrazioni esistenti. I/O fuori dal callback audio, con rilevamento overflow.
 - Configurazione: schermo intero, registrazione, salvataggio e ripristino mixer. Impostazioni in `vitadj-settings.txt`.
 - Split cue: CUE A o CUE B instrada il master mono sul canale sinistro del jack stereo e l'anteprima mono del deck scelto sul destro. Nella scheda CUFFIA puoi regolare livello cuffie e bilanciamento cue/master; su PC usa `[ / ]` per il livello e `; / '` per il blend. Con normali cuffie senti i due segnali separati tra le orecchie; per collegare separatamente master e cuffie serve un cavo sdoppiatore stereo→2 mono e un ingresso/amplificatore per ciascun ramo. La registrazione continua a catturare il master stereo, senza il cue.
@@ -144,7 +145,11 @@ Con un DualShock 4 la Vita resta appoggiata come schermo e si mixa dal controlle
 
 Si può collegare e scollegare a programma aperto. Provato con un controller simulato: su un DualShock 4 vero è ancora da provare.
 
-Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/destra entra in una cartella o carica il brano selezionato, quadrato aggiunge il brano selezionato alla coda, su/giù sposta la selezione (su Vita e PSP tenendo premuto si scorre), cerchio/sinistra torna alla cartella precedente (alla radice chiude il selettore). Sul PC `Q` aggiunge il brano selezionato. I file caricati dal selettore PC, browser e drag/drop entrano automaticamente nella coda per Automix. Il browser mostra le memorie effettivamente montate: su Vita `ux0:`, `uma0:`, `imc0:`, `xmc0:` e `ur0:`, senza le partizioni di sistema; su PSP `ms0:`/`ef0:`. Il percorso ricordato resta distinto per deck e viene ripristinato al riavvio.
+Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/destra entra in una cartella o carica il brano selezionato, quadrato aggiunge il brano selezionato alla coda, START aggiunge tutti quelli della cartella (non le sottocartelle), triangolo apre la coda, L/R saltano una pagina, su/giù sposta la selezione (su Vita e PSP tenendo premuto si scorre), cerchio/sinistra torna alla cartella precedente (alla radice chiude il selettore). Sul PC: `Q` aggiunge il brano, `A` tutta la cartella, `C` apre la coda.
+
+Nella coda: croce carica il brano sul deck attivo, quadrato lo toglie, L/R lo spostano su e giù, START premuto due volte svuota tutto, triangolo o cerchio tornano ai brani. Sul PC: `Invio`, `Canc`, `PagSu`/`PagGiù`, `X` due volte, `C`. Sulla Vita si può anche toccare. I brani caricati a mano non entrano nella coda da soli.
+
+Il browser mostra le memorie effettivamente montate: su Vita `ux0:`, `uma0:`, `imc0:`, `xmc0:` e `ur0:`, senza le partizioni di sistema; su PSP `ms0:`/`ef0:`. Il percorso ricordato resta distinto per deck e viene ripristinato al riavvio.
 
 ## PSP e PS Vita
 

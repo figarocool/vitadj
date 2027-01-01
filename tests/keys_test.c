@@ -60,6 +60,24 @@ int main(void){SDL_Init(SDL_INIT_AUDIO);if(!audio_init(&audio,NULL))return 1;SDL
  tieni(DOWN,4);vedi("si ferma in fondo",browser_selection==60);tieni(UP,6);vedi("e in cima",browser_selection==0);
  premi(SDL_CONTROLLER_BUTTON_B);vedi("uscendo resta sulla cartella",browser_count==3&&browser_selection==2);
  full_path("brani/b/Brano 07.mp3",browser_last[0],sizeof browser_last[0]);premi(SDL_CONTROLLER_BUTTON_A);browser_path_remember();browsing=0;premi(SDL_CONTROLLER_BUTTON_Y);vedi("riaprendo torna sull'ultimo brano",browsing&&browser_selection==8);
+ /* la coda: si riempie, si sposta, si toglie, si svuota solo con conferma, e si ritrova riaccendendo */
+#define NOME(i) (strrchr(tracks[i],'/')+1)
+#define S SDL_CONTROLLER_BUTTON_START
+#define QUA SDL_CONTROLLER_BUTTON_X
+#define TRI SDL_CONTROLLER_BUTTON_Y
+ remove(QUEUE_FILE);queue_load();vedi("coda vuota all'avvio",!track_count&&selection==-1);browser_selection=3;premi(QUA);vedi("quadrato aggiunge",track_count==1&&!strcmp(NOME(0),"Brano 02.mp3"));premi(QUA);vedi("non due volte",track_count==1);
+ premi(S);vedi("START aggiunge la cartella",track_count==60&&!strcmp(NOME(1),"Brano 00.mp3"));premi(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);vedi("R salta una pagina",browser_selection==12);
+ premi(TRI);vedi("triangolo apre la coda",queue_view&&browsing&&queue_sel==0);premi(DOWN);premi(DOWN);premi(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);vedi("L sposta su",queue_sel==1&&!strcmp(NOME(1),"Brano 01.mp3")&&!strcmp(NOME(2),"Brano 00.mp3"));
+ premi(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);vedi("R sposta giu'",queue_sel==2&&!strcmp(NOME(2),"Brano 01.mp3"));premi(QUA);vedi("quadrato toglie",track_count==59&&!strcmp(NOME(2),"Brano 03.mp3"));
+ selection=5;char dopo[1024];strcpy(dopo,tracks[6]);queue_sel=1;premi(QUA);vedi("togliendo sopra il prossimo non cambia",!strcmp(tracks[queue_next(NULL)],dopo));queue_sel=selection;premi(QUA);vedi("togliendo l'ultimo suonato il prossimo non cambia",!strcmp(tracks[queue_next(NULL)],dopo));
+ selection=-1;vedi("il prossimo salta quello che suona",queue_next(tracks[0])==1);selection=track_count-1;vedi("in fondo ricomincia",queue_next(NULL)==0);
+ queue_sel=track_count-1;premi(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);vedi("l'ultimo non scende",queue_sel==track_count-1);premi(QUA);vedi("tolto l'ultimo la selezione resta dentro",queue_sel==track_count-1);
+ int quanti=track_count;queue_sel=0;premi(DOWN);premi(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);strcpy(dopo,tracks[0]);queue_save();track_count=0;queue_load();vedi("la coda si ritrova",track_count==quanti&&!strcmp(tracks[0],dopo));
+ premi(S);vedi("START chiede conferma",track_count==quanti);premi(DOWN);premi(S);vedi("la conferma vale finche' non si fa altro",track_count==quanti);premi(S);vedi("START due volte svuota",track_count==0);premi(QUA);premi(SDL_CONTROLLER_BUTTON_A);premi(DOWN);vedi("coda vuota: i tasti non fanno danni",browsing&&queue_view&&!queue_sel);
+ premi(SDL_CONTROLLER_BUTTON_B);vedi("cerchio torna ai brani",browsing&&!queue_view);
+ {ListLayout l=list_layout();toc(l.top);vedi("tocco: coda",queue_view);toc(l.top);SDL_Rect q=cell(l.foot,4,2);toc(q);vedi("tocco: tutti in coda",track_count==60);toc(l.top);click_vita(300,l.y+l.h*4+5,0);vedi("tocco su una riga la sceglie",queue_sel==4&&browsing);toc(cell(l.foot,5,1));vedi("tocco: togli",track_count==59);click_vita(20,520,0);vedi("tocco fuori chiude",!browsing);}
+ for(int i=0;i<300;i++){snprintf(n,sizeof n,"/finto/%d.mp3",i);queue_put(n);}vedi("coda piena a 256",track_count==MAX_TRACKS);queue_sel=0;queue_remove(0);vedi("si toglie anche da piena",track_count==MAX_TRACKS-1);
+ track_count=0;selection=-1;queue_dirty=0;remove(QUEUE_FILE);
  /* taglio del suono durante lo scratch */
  for(int i=0;i<2;i++){pronto(0,0);active=i;D(0).playing=D(1).playing=0;D(i).playing=1;audio.cross=i;float suono[2048*2],forte=0,piano=0;double passo=D(i).pitch;
   SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_CONTROLLERAXISMOTION;e.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;e.caxis.value=30000;controller_event(&e);
