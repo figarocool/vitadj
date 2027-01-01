@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(vitadj C)
 set(CMAKE_C_STANDARD 99)
-add_executable(vitadj src/main.c src/audio.c src/formats.c src/desktop.c src/record.c src/tonearm.c src/platter.c)
+add_executable(vitadj src/main.c src/audio.c src/formats.c src/lang.c src/desktop.c src/record.c src/tonearm.c src/platter.c)
 if(PSP)
  # la PSP legge solo MP3, un pezzo alla volta
  set_source_files_properties(src/formats.c PROPERTIES HEADER_FILE_ONLY ON)

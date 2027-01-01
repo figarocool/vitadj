@@ -27,13 +27,13 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
     ui_flags=subprocess.check_output(['pkg-config','--cflags','--libs','sdl2','SDL2_ttf','libmpg123','libjpeg','libpng','vorbisfile','flac','opus','ogg'],text=True).split()
     env={**os.environ,'SDL_AUDIODRIVER':'dummy','ASAN_OPTIONS':'detect_leaks=0'}
     def audio():
-        run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/audio_test.c','src/audio.c','src/formats.c','src/record.c','-o',str(d/'audio-test'),*flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/audio_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','-o',str(d/'audio-test'),*flags,'-lm'],cwd=root)
         run([str(d/'audio-test'),str(d/'beat.mp3'),str(d/'mono.mp3'),str(d/'invalid.mp3'),str(d/'art.mp3')],cwd=root,env=env)
     def geometria():
         run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-Isrc','tests/geometry_test.c','src/tonearm.c','src/platter.c','-lm','-o',str(d/'geometry-test')],cwd=root)
         run([str(d/'geometry-test')],cwd=root)
     def comandi():
-        run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/input_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'input-test'),*ui_flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/input_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'input-test'),*ui_flags,'-lm'],cwd=root)
         run([str(d/'input-test'),str(d/'beat.mp3'),str(d/'mono.mp3'),str(d/'art.mp3')],cwd=root,env={**env,'SDL_VIDEODRIVER':'dummy'})
     def formati():
         # La stessa nota in tutti i formati, piu' un file rovinato e uno che non sta in memoria in stereo.
@@ -42,16 +42,26 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
         done=[subprocess.Popen([*tone,*opt.split(),str(songs/name)]) for name,opt in kinds]; assert not any([p.wait() for p in done])
         run([*tone[:6],tone[6].replace('d=3','d=30'),'-ar','44100',str(songs/'lungo.flac')]); run([*tone[:6],tone[6].replace('d=3','d=30'),'-c:a','libmp3lame','-q:a','4',str(songs/'lungo2.mp3')])
         (songs/'rotto.wav').write_bytes(b'RIFF\x10\x00\x00\x00WAVEfmt '); (songs/'rotto.flac').write_bytes(b'fLaC'+bytes(200)); (songs/'rotto.ogg').write_bytes(b'OggS'+bytes(200))
-        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-DTRACK_LIMIT=4000000u','-Isrc','tests/features_test.c','src/audio.c','src/formats.c','-o',str(d/'features-test'),*flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-DTRACK_LIMIT=4000000u','-Isrc','tests/features_test.c','src/audio.c','src/lang.c','src/formats.c','-o',str(d/'features-test'),*flags,'-lm'],cwd=root)
         run([str(d/'features-test'),*map(str,sorted(songs.iterdir()))],cwd=d,env=env)
     def tasti():
-        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/buttons_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'buttons-test'),*ui_flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/buttons_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'buttons-test'),*ui_flags,'-lm'],cwd=root)
         run([str(d/'buttons-test')],cwd=d,env={**env,'SDL_VIDEODRIVER':'dummy'})
     def tasti_psp():
-        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/keys_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'keys-test'),*ui_flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/keys_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'keys-test'),*ui_flags,'-lm'],cwd=root)
         (d/'psp').mkdir(); run([str(d/'keys-test')],cwd=d/'psp',env={**env,'SDL_VIDEODRIVER':'dummy'})
+    def lingue():
+        # Ogni frase che il programma traduce deve stare nel dizionario.
+        import re
+        table=set(re.findall(r'^ \{"((?:[^"\\]|\\.)*)",',(root/'src/lang.c').read_text(),re.M)); main=(root/'src/main.c').read_text()
+        used=set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)',main))|set(re.findall(r'\bmessage\("((?:[^"\\]|\\.)*)"\)',main))
+        for name in ('vita_help','psp_help','pc_help'): used|=set(re.findall(r'"((?:[^"\\]|\\.)*)"',main.split(name+'[]={')[1].split('};')[0]))
+        for name in ('audio.c','formats.c','record.c','desktop.c'): used|=set(x for x in re.findall(r'(?:snprintf\(error,cap,|\btr\()"((?:[^"\\]|\\.)*)"',(root/'src'/name).read_text()) if x!='%s')
+        assert used<=table,sorted(used-table)
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/lang_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'lang-test'),*ui_flags,'-lm'],cwd=root)
+        (d/'lingue').mkdir(); run([str(d/'lang-test'),str(root/'assets/font.ttf')],cwd=d/'lingue',env={**env,'SDL_VIDEODRIVER':'dummy'})
     def controller():
-        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/controller_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'controller-test'),*ui_flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/controller_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'controller-test'),*ui_flags,'-lm'],cwd=root)
         (d/'pad').mkdir(); run([str(d/'controller-test')],cwd=d/'pad',env={**env,'SDL_VIDEODRIVER':'dummy'})
     def serata():
         # Brani per la serata DJ: cassa e basso sul tempo, charleston in levare, rullante ogni due battute.
@@ -61,13 +71,13 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
             expr=f'0.6*sin(2*PI*52*{u})*exp(-12*{u})+0.15*sin(2*PI*82*{u})*exp(-6*{u})+0.12*(random(0)*2-1)*exp(-60*{h})+0.15*(random(1)*2-1)*exp(-20*{r})'
             jobs.append(subprocess.Popen(['ffmpeg','-v','error','-f','lavfi','-i',f"aevalsrc='{expr}':d=45:s=44100",'-ac','2','-c:a','libmp3lame',str(music/f'{n}_{bpm}_{ms}.mp3')]))
         assert not any([j.wait() for j in jobs])
-        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/dj_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'dj-test'),*ui_flags,'-lm'],cwd=root)
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-Isrc','tests/dj_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'dj-test'),*ui_flags,'-lm'],cwd=root)
         run([str(d/'dj-test'),str(music)],cwd=d,env={**env,'SDL_VIDEODRIVER':'dummy'})
     def psp():
-        run(['cc','-D__PSP__','-std=gnu99','-Wall','-Wextra','-Isrc','tests/stream_test.c','src/audio.c','src/record.c','-o',str(d/'stream-test'),*flags,'-lm'],cwd=root)
+        run(['cc','-D__PSP__','-std=gnu99','-Wall','-Wextra','-Isrc','tests/stream_test.c','src/audio.c','src/lang.c','src/record.c','-o',str(d/'stream-test'),*flags,'-lm'],cwd=root)
         run([str(d/'stream-test'),str(d/'beat.mp3')],cwd=root,env=env)
     def selettore():
-        run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-Isrc','tests/picker_test.c','src/desktop.c','-o',str(d/'picker-test')],cwd=root)
+        run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-Isrc','tests/picker_test.c','src/desktop.c','src/lang.c','-o',str(d/'picker-test'),*flags],cwd=root)
         zenity=d/'zenity'
         for exitcode,expected in [(0,0),(1,2),(5,3)]:
             zenity.write_text('#!/usr/bin/env python3\nimport sys\nprint("/tmp/Il mio brano – l\\\'estate.mp3")\nsys.exit('+str(exitcode)+')\n');zenity.chmod(0o755)
@@ -76,5 +86,5 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
             if expected==0:assert result.stdout.strip()=="/tmp/Il mio brano – l'estate.mp3"
         print('Picker tests passed: Unicode/spaces/apostrophes, cancel, error')
     # Gruppi indipendenti, quattro alla volta: se uno fallisce si vede comunque l'esito degli altri.
-    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,controller,formati,comandi,audio,geometria,psp,selettore)]
+    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,lingue,controller,formati,comandi,audio,geometria,psp,selettore)]
     for job in jobs: job.result()

@@ -43,6 +43,7 @@ cmake --build build
 - **Limitatore** sul master: quando brani, effetti e campioni si sommano il volume si abbassa da solo invece di distorcere.
 - **Filtro** di ogni deck (scheda LIVE): a sinistra toglie gli alti, a destra i bassi, al centro non tocca niente.
 - **BASSI A/B**: un tocco toglie i bassi, un altro li rimette. **ECHO A/B**: ferma il brano lasciando una coda di eco a tempo.
+- **Lingue**: italiano, inglese, spagnolo, francese, tedesco e portoghese. All'avvio prende quella del sistema (inglese se non è fra queste). Si cambia dall'aiuto con sinistra/destra su Vita e PSP (o toccandola sulla Vita), e da CONFIG sul PC; la scelta resta salvata. Le frasi sono in `src/lang.c`.
 - **KEY LOCK** (scheda GRID): cambia la velocità senza cambiare la tonalità. Non c'è sulla PSP.
 - Due deck stereo indipendenti, play/pausa, stop, cue e ricerca sulla waveform.
 - Waveform ricavata dall'audio e durata/posizione reali.

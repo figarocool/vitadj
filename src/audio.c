@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "lang.h"
 #ifdef __vita__
 #include <psp2/kernel/threadmgr.h>
 #endif
@@ -147,7 +148,7 @@ static int store_add(Store *s,const int16_t *in,size_t n,char *error,size_t cap)
  while(s->frames+n>s->cap){size_t limit=TRACK_LIMIT/(s->t->mono?2:4);
   if(s->cap<limit&&store_reserve(s,s->frames+n+s->cap/4+DJ_RATE*10))continue;
   if(!s->t->mono&&s->cap){store_mono(s);continue;}
-  snprintf(error,cap,s->cap>=limit?"Brano troppo lungo: massimo %u minuti":"Memoria insufficiente per questo brano",(unsigned)(TRACK_LIMIT/2/DJ_RATE/60));return 0;}
+  snprintf(error,cap,s->cap>=limit?tr("Brano troppo lungo: massimo %u minuti"):"Memoria insufficiente per questo brano",(unsigned)(TRACK_LIMIT/2/DJ_RATE/60));return 0;}
  int16_t *p=s->t->pcm;if(s->t->mono)for(size_t i=0;i<n;i++)p[s->frames+i]=(int16_t)((in[i*2]+in[i*2+1])/2);else memcpy(p+s->frames*2,in,n*4);
  s->frames+=n;return 1;
 }
@@ -215,7 +216,7 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
  mpg123_param(m,MPG123_FORCE_RATE,DJ_RATE,0);mpg123_param(m,MPG123_ADD_FLAGS,MPG123_FORCE_STEREO,0);
  mpg123_format_none(m);mpg123_format(m,DJ_RATE,MPG123_STEREO,MPG123_ENC_SIGNED_16);
  if(!mp3_open(m,path)){
- snprintf(error,cap,"MP3 non leggibile: %s",mpg123_strerror(m));goto fail;}
+ snprintf(error,cap,tr("MP3 non leggibile: %s"),mpg123_strerror(m));goto fail;}
  struct stat file_info;long long file_bytes=stat(path,&file_info)==0?(long long)file_info.st_size:0;unsigned char block[16384] __attribute__((aligned(4)));
 #ifdef __PSP__
  env=calloc(18000,sizeof(float));if(!env){snprintf(error,cap,"Memoria insufficiente per analizzare il brano");goto fail;}
@@ -238,7 +239,7 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
  }
  if(progress&&file_bytes>0){long long source=mpg123_tell_stream(m);if(source>0){int percent=1+(int)(source*68/file_bytes);if(percent>69)percent=69;if(percent>SDL_AtomicGet(progress))progress_set(progress,percent);}}
  if(result==MPG123_NEW_FORMAT){long rate;int channels,encoding;mpg123_getformat(m,&rate,&channels,&encoding);if(rate!=DJ_RATE||channels!=2||encoding!=MPG123_ENC_SIGNED_16){snprintf(error,cap,"Formato audio non supportato");goto fail;}}
- else if(result==MPG123_DONE)break;else if(result!=MPG123_OK){snprintf(error,cap,"MP3 danneggiato: %s",mpg123_strerror(m));goto fail;}
+ else if(result==MPG123_DONE)break;else if(result!=MPG123_OK){snprintf(error,cap,tr("MP3 danneggiato: %s"),mpg123_strerror(m));goto fail;}
  }
 #ifdef __PSP__
  t->frames=(size_t)estimated_frames;
