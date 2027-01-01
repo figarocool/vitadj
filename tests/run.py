@@ -58,6 +58,23 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
         extra=subprocess.check_output(['pkg-config','--cflags','--libs','sdl2','libcurl','zlib'],text=True).split()
         run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-g','-fsanitize=address,undefined','-DDJ_UPDATES','-DDJ_VERSION="0.6"','-Isrc','tests/update_test.c','src/update.c','-o',str(d/'update-test'),*extra],cwd=root)
         (d/'installata').mkdir(); run([str(d/'update-test'),str(d/'finto.vpk'),str(d/'installata')+'/'],cwd=d,env=env)
+    def notte():
+        # MP3, poi WAV con un limite piccolo per vederlo dividersi.
+        def lunga(f): return float(subprocess.check_output(['ffmpeg','-v','error','-i',str(f),'-f','s16le','-ac','1','-ar','8000','-'],stderr=subprocess.STDOUT).__len__())/16000
+        for kind,extra in (('mp3',[]),('wav',['-DRECORD_ONLY_WAV','-DRECORD_WAV_LIMIT=4000000ull'])):
+            w=d/('notte-'+kind); w.mkdir(); src=['src/audio.c','src/lang.c','src/record.c','src/formats.c']
+            run(['cc','-std=gnu99','-O2','-Wall','-Wextra','-g','-fsanitize=address,undefined',*extra,'-Isrc','tests/night_test.c',*src,'-o',str(w/'night-test'),*flags,'-lm'],cwd=root)
+            run([str(w/'night-test'),str(d/'beat.mp3')],cwd=w,env=env)
+            mp3,secs,path,listing=(w/'esito.txt').read_text().split(); secs=int(secs)
+            if kind=='mp3': assert abs(lunga(w/path)-(secs+1))<.2,lunga(w/path); assert (w/path).stat().st_size<(secs+2)*24000
+            else:
+                parts=sorted((w/'recordings').glob(pathlib.Path(path).stem.rsplit('-',1)[0]+'*.wav')); total=0
+                for q in parts:
+                    with wave.open(str(q)) as x: total+=x.getnframes(); assert q.stat().st_size==44+x.getnframes()*4
+                assert total>=(secs+1)*44100
+            got=lunga(w/('spento.'+kind)); print('spento a meta\':',kind,round(got,1),'secondi salvati')
+            assert got>(secs/2-1 if kind=='mp3' else 1)
+            assert '01:02:03  Città di vetro' in (w/listing).read_text()
     def lingue():
         # Ogni frase che il programma traduce deve stare nel dizionario.
         import re
@@ -96,5 +113,5 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
             if expected==0:assert result.stdout.strip()=="/tmp/Il mio brano – l'estate.mp3"
         print('Picker tests passed: Unicode/spaces/apostrophes, cancel, error')
     # Gruppi indipendenti, quattro alla volta: se uno fallisce si vede comunque l'esito degli altri.
-    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,lingue,controller,formati,comandi,audio,geometria,psp,selettore,aggiornamento)]
+    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,lingue,controller,formati,comandi,audio,geometria,psp,selettore,aggiornamento,notte)]
     for job in jobs: job.result()

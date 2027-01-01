@@ -446,7 +446,7 @@ void audio_render(Audio *a,float *out,size_t frames){
  /* Limitatore: quando il suono si accumula abbassa tutto un attimo, invece di tagliare le punte. */
  float loud=fmaxf(fabsf(mix[0]),fabsf(mix[1]))*a->master;a->limit+=(1-a->limit)*.0001f;if(loud*a->limit>.98f)a->limit=.98f/loud;
  float master[2]={clamp(mix[0]*a->master*a->limit,-1,1),clamp(mix[1]*a->master*a->limit,-1,1)};if(a->split_cue){float cue=clamp((deck_mix[a->cue_deck][0]+deck_mix[a->cue_deck][1])*.5f,-1,1);float mono=clamp((master[0]+master[1])*.5f,-1,1);out[f*2]=mono;out[f*2+1]=clamp((cue*(1-a->cue_mix)+mono*a->cue_mix)*a->cue_volume,-1,1);}else{out[f*2]=master[0];out[f*2+1]=master[1];}for(int c=0;c<2;c++)if(fabsf(master[c])>a->peak)a->peak=fabsf(master[c]);
- if(a->recording){size_t next=(a->record_write+1)%DJ_RECORD_RING;if(next==a->record_read){a->recording=0;a->record_overflow=1;}else{for(int c=0;c<2;c++)a->record[a->record_write*2+c]=(int16_t)(master[c]*32767);a->record_write=next;}}
+ if(a->recording){size_t next=(a->record_write+1)%DJ_RECORD_RING;/* riserva piena: si perde un attimo, ma la serata continua */if(next==__atomic_load_n(&a->record_read,__ATOMIC_ACQUIRE))a->record_lost++;else{for(int c=0;c<2;c++)a->record[a->record_write*2+c]=(int16_t)(master[c]*32767);__atomic_store_n(&a->record_write,next,__ATOMIC_RELEASE);a->record_total++;}}
  }
 #ifdef __PSP__
  for(int j=0;j<2;j++)if(quick[j].run)a->deck[j].position+=(double)a->deck[j].pitch*quick[j].run;

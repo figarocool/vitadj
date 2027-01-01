@@ -12,7 +12,7 @@ static double true_bpm[2],true_start[2];
 /* I nomi dei file sono "ordine_bpm_inizio.mp3", con l'inizio in millesimi. */
 static void truth(int i){const char *n=audio.deck[i].track->name;int order,bpm,ms;assert(sscanf(n,"%d_%d_%d",&order,&bpm,&ms)==3);true_bpm[i]=bpm;true_start[i]=ms/1000.;}
 /* L'orologio finto resta fermo mentre il PC decodifica davvero, poi conta i secondi della Vita. */
-static void step(void){for(int i=0;i<2;i++){if(decks[i].job&&!had_job[i]){SDL_SemWait(decoded);due[i]=SDL_AtomicGet(&fake_ms)+decode_ms;}had_job[i]=decks[i].job!=NULL;}for(int i=0;i<2;i++)if(decks[i].job&&SDL_AtomicGet(&fake_ms)>=due[i])while(!SDL_AtomicGet(&decks[i].job->done))SDL_Delay(1);audio_render(&audio,block,735);for(int i=0;i<1470;i++)assert(isfinite(block[i])&&fabsf(block[i])<=1);now_s+=1/60.;SDL_AtomicSet(&fake_ms,(int)(now_s*1000));update(1/60.f);}
+static void step(void){for(int i=0;i<2;i++){if(decks[i].job&&!had_job[i]){SDL_SemWait(decoded);due[i]=SDL_AtomicGet(&fake_ms)+decode_ms;}had_job[i]=decks[i].job!=NULL;}for(int i=0;i<2;i++)if(decks[i].job&&SDL_AtomicGet(&fake_ms)>=due[i])while(!SDL_AtomicGet(&decks[i].job->done))SDL_Delay(1);if(recording.on)while((audio.record_write+DJ_RECORD_RING-__atomic_load_n(&audio.record_read,__ATOMIC_ACQUIRE))%DJ_RECORD_RING>DJ_RECORD_RING/2)SDL_Delay(1);audio_render(&audio,block,735);for(int i=0;i<1470;i++)assert(isfinite(block[i])&&fabsf(block[i])<=1);now_s+=1/60.;SDL_AtomicSet(&fake_ms,(int)(now_s*1000));update(1/60.f);}
 static void go(double s){for(double end=now_s+s;now_s<end;)step();}
 /* Distanza vera fra le battute dei due deck, in millisecondi. */
 static double beat_error(void){truth(0);truth(1);double a=(audio.deck[0].position/DJ_RATE-true_start[0])*true_bpm[0]/60,b=(audio.deck[1].position/DJ_RATE-true_start[1])*true_bpm[1]/60,d=b-a;d-=floor(d+.5);return fabs(d)*60000/true_bpm[0]/audio.deck[0].pitch;}
@@ -26,11 +26,13 @@ int main(int argc,char **argv){
  /* L'anteprima in cuffia si sente anche col volume a zero. */
  audio.cross=0;audio.deck[1].volume=0;toggle();cue_monitor(1);audio.cue_mix=0;go(.5);float heard=0;for(int i=0;i<735;i++)heard+=fabsf(block[i*2+1]);assert(heard>.5f);cue_monitor(1);audio.deck[1].volume=1;audio.deck[1].cue=0;
  /* Automix con un decoder lento come sulla Vita: dissolvenze intere, a tempo, mai lo stesso brano di seguito. */
- for(decode_ms=0;decode_ms<=15000;decode_ms+=15000){while(decks[0].job||decks[0].changing||decks[1].job||decks[1].changing)step();audio.deck[0].playing=audio.deck[1].playing=0;audio.cross=0;audio.deck[0].pitch=1;active=0;selection=0;step();load(0,tracks[0]);go(5+decode_ms/1000.);assert(audio.deck[0].playing);automix_toggle();
+ for(decode_ms=0;decode_ms<=15000;decode_ms+=15000){while(decks[0].job||decks[0].changing||decks[1].job||decks[1].changing)step();audio.deck[0].playing=audio.deck[1].playing=0;audio.cross=0;audio.deck[0].pitch=1;active=0;selection=0;step();load(0,tracks[0]);go(5+decode_ms/1000.);assert(audio.deck[0].playing);if(!decode_ms)record_toggle();automix_toggle();
   int changes=0,fading=0;double began=0,worst=0;char last[1024];snprintf(last,sizeof(last),"%s",tracks[0]);
   for(double end=now_s+400;changes<5&&now_s<end;){step();if(auto_fade_active&&!fading){fading=1;began=now_s;}if(fading&&auto_fade_active){truth(0);truth(1);double ratio=true_bpm[0]/true_bpm[1];if(ratio>.9&&ratio<1.12)worst=fmax(worst,beat_error());}
    if(fading&&!auto_fade_active){fading=0;changes++;assert(strcmp(last,audio.deck[active].track->path));snprintf(last,sizeof(last),"%s",audio.deck[active].track->path);assert(now_s-began>5.5);assert(fabsf(audio.deck[active].pitch-1)<=.121f);}}
-  printf("  automix, caricamento %d s: %d cambi, battute entro %.1f ms\n",decode_ms/1000,changes,worst);assert(changes==5&&worst<15);automix_stop();}
+  printf("  automix, caricamento %d s: %d cambi, battute entro %.1f ms\n",decode_ms/1000,changes,worst);assert(changes==5&&worst<15);automix_stop();
+  if(!decode_ms){go(9);assert(recording.on&&recording.tracks==6&&audio.record_lost==0);record_toggle();assert(!recording.on);
+   FILE *f=fopen(recording.list,"r");assert(f);char riga[300];int n=0,prima=-1;while(fgets(riga,sizeof(riga),f)){int h,m,s;char nome[200];if(sscanf(riga,"%d:%d:%d %199s",&h,&m,&s,nome)!=4)continue;printf("    %s",riga);int t=h*3600+m*60+s;assert(t>prima);prima=t;const char *atteso=strrchr(tracks[n%track_count],'/')+1;assert(!strncmp(nome,atteso,strlen(nome)));n++;}fclose(f);assert(n==6);}}
  /* AUTO coi dischi fermi: parte da solo dalla coda, saltando un file che non c'e' piu' */
  decode_ms=0;while(decks[0].job||decks[0].changing||decks[1].job||decks[1].changing)step();
  for(int i=0;i<2;i++){audio.deck[i].playing=0;audio.deck[i].position=audio.deck[i].track->frames-5;}active=1;char primo[1024];snprintf(primo,sizeof(primo),"%s",tracks[0]);snprintf(tracks[0],sizeof(tracks[0]),"/sparito.mp3");selection=-1;step();automix_toggle();go(8);

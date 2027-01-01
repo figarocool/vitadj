@@ -48,7 +48,7 @@ int main(int argc,char **argv){
  d->playing=1;audio_seek(d,DJ_RATE);audio_scratch_begin(d);audio_scratch_move(d,-5000);audio_render(a,out,4096);audio_scratch_end(d);double resumed=d->position;audio_render(a,out,4096);assert(d->playing&&d->position>resumed);
  audio_seek(d,0);assert(audio_sampler_capture(a,0,0,error,sizeof(error)));track_free(audio_install(a,0,NULL));audio_render(a,out,4096);assert(energy(out,4096)>1e-5);a->sample[0].playing=0;
  a->deck[1].playing=1;a->cross=1;a->master=8;audio_render(a,out,4096);for(int i=0;i<8192;i++)assert(isfinite(out[i])&&fabs(out[i])<=1);
- a->master=.8f;Recording r={0};assert(recording_start(&r,a,error,sizeof(error)));audio_render(a,out,4096);assert(recording_stop(&r,a));FILE *file=fopen(r.path,"rb");assert(file);fseek(file,0,SEEK_END);assert(ftell(file)==44+4096*4);fclose(file);unlink(r.path);
+ a->master=.8f;Recording r={0};assert(recording_start(&r,a,error,sizeof(error)));audio_render(a,out,4096);assert(recording_stop(&r,a));FILE *file=fopen(r.path,"rb");assert(file);fseek(file,0,SEEK_END);assert(r.mp3?ftell(file)>1500:ftell(file)==44+4096*4);fclose(file);unlink(r.path);unlink(r.list);
  audio_seek(&a->deck[1],a->deck[1].track->frames-2);audio_render(a,out,4096);assert(!a->deck[1].playing);
  audio_close(a);free(a);SDL_Quit();puts("Audio tests passed: MP3/stereo/mono, BPM, pause, crossfader, pitch, seek, loop, EQ, sampler ownership, limiter, WAV, EOF, 8 FX A/B, bypass/wet, combined FX, scratch/reverse/hold/release");return 0;
 }

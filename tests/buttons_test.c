@@ -39,7 +39,7 @@ int main(void){SDL_Init(SDL_INIT_AUDIO);if(!audio_init(&audio,NULL))return 1;SDL
   panel_mode=2;click_vita(V_BAR_X+10,150,0);vedi("gain",D(i).gain<.3f);click_vita(V_BAR_X+10,180,0);vedi("wet",D(i).wet<.2f);}
  zero();panel_mode=2;click_vita(V_BAR_X+10,210,0);vedi("master",audio.master<.2f);
  panel_mode=4;click_vita(V_BAR_X+10,160,0);vedi("cuffia",audio.cue_volume<.2f);click_vita(V_BAR_X+100,200,0);vedi("mix cuffia",audio.cue_mix>.5f);drag=-1;
- zero();toc(cell(v_center(68,30),4,0));vedi("REC",recording.file!=NULL);toc(cell(v_center(68,30),4,0));vedi("REC ferma",recording.file==NULL);
+ zero();toc(cell(v_center(68,30),4,0));vedi("REC",recording.on);toc(cell(v_center(68,30),4,0));vedi("REC ferma",!recording.on);
  toc(cell(v_center(68,30),4,1));vedi("AUTO",automix);zero();
  for(int k=0;k<2;k++){toc(cell(v_center(68,30),4,2+k));vedi("CUE A/B cuffia",audio.split_cue&&audio.cue_deck==k);}
  for(int k=0;k<5;k++){toc(cell(v_center(102,30),5,k));vedi("schede",panel_mode==k);}

@@ -79,7 +79,7 @@ cmake --build build
 - Otto campioni globali di 2 secondi, indipendenti dal brano sorgente dopo la cattura. Un tocco lo fa partire, un altro lo ferma.
 - Automix: prepara il brano seguente con almeno un minuto di anticipo, poi negli ultimi 16 beat lo fa entrare a tempo. Dopo la dissolvenza il brano torna piano alla sua velocità. Se i tempi distano più del 12% fa una dissolvenza di 6 secondi a velocità naturale. Segue l'ordine della coda e in fondo ricomincia. Se i dischi sono fermi parte da solo; se la coda è vuota usa i brani della cartella di quello che suona.
 - Coda: una scaletta di al massimo 256 brani, da riordinare, che si ritrova riaccendendo. Il triangolino verde segna il prossimo brano.
-- Registrazione WAV stereo a 44,1 kHz in `recordings/`, senza sovrascrivere registrazioni esistenti. I/O fuori dal callback audio, con rilevamento overflow.
+- **Registrare la serata**: REC salva il mix come lo sente il pubblico, e accanto un file di testo con l'ora e il titolo di ogni brano suonato (entra in scaletta chi si sente per almeno otto secondi). Su Vita e PC in MP3 a 192 kbit, circa 86 MB all'ora, un file solo per tutta la serata; su PSP in WAV, circa 600 MB all'ora, diviso ogni 3 ore e 20. Mentre registra si leggono tempo, spazio rimasto e numero di brani. Il file viene messo al sicuro ogni 5 secondi; quando lo spazio finisce la registrazione si chiude da sola, salvata. I file stanno in `ux0:data/vitadj/recordings` (Vita), `ms0:/PSP/GAME/VitaDJ/recordings` (PSP) e `recordings/` (PC, dove l'MP3 richiede libmp3lame, altrimenti WAV).
 - Configurazione: schermo intero, registrazione, salvataggio e ripristino mixer. Impostazioni in `vitadj-settings.txt`.
 - Split cue: CUE A o CUE B instrada il master mono sul canale sinistro del jack stereo e l'anteprima mono del deck scelto sul destro. Nella scheda CUFFIA puoi regolare livello cuffie e bilanciamento cue/master; su PC usa `[ / ]` per il livello e `; / '` per il blend. Con normali cuffie senti i due segnali separati tra le orecchie; per collegare separatamente master e cuffie serve un cavo sdoppiatore stereo→2 mono e un ingresso/amplificatore per ciascun ramo. La registrazione continua a catturare il master stereo, senza il cue.
 - La Vita offre un jack stereo, quindi questo split cue è un compromesso a due canali e non una seconda uscita fisica dedicata.
@@ -103,7 +103,7 @@ F1 mostra la guida nell'app. Il mouse agisce su pulsanti, waveform e fader; la r
 | Frecce sinistra/destra | Salto di 4 beat |
 | Frecce su/giù | Pitch ±1% |
 | Y / T | Sync / tap tempo |
-| R / A | Registrazione / automix |
+| R / A | Registra la serata / automix |
 | F1, poi I | Aiuto, poi About (su Vita e PSP: SELECT, poi triangolo) |
 | P / F / V | Configurazione / schermo intero / scheda CUFFIA |
 | Esc | Chiude pannello; dalla console principale esce |

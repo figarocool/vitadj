@@ -5,7 +5,12 @@
 #define DJ_RATE 44100
 #define DJ_WAVE 512
 #define DJ_PADS 8
+/* Quanto si puo' aspettare la scheda senza perdere registrazione: 12 secondi, sulla PSP uno e mezzo. */
+#ifdef __PSP__
 #define DJ_RECORD_RING 65536
+#else
+#define DJ_RECORD_RING 524288
+#endif
 #define DJ_FX_DRIVE 1
 #define DJ_FX_CRUSH 2
 #define DJ_FX_TREMOLO 4
@@ -37,7 +42,7 @@ typedef struct {
 typedef struct {int16_t *pcm;size_t frames;double position;int playing;} Sampler;
 typedef struct {
  SDL_AudioDeviceID device;AudioDeck deck[2];Sampler sample[DJ_PADS];float cross,master,peak,cue_volume,cue_mix,limit;int split_cue,cue_deck;
- int recording,record_overflow;int16_t record[DJ_RECORD_RING*2];size_t record_read,record_write;
+ int recording;unsigned long long record_total,record_lost;int16_t record[DJ_RECORD_RING*2];size_t record_read,record_write;
 } Audio;
 Track *track_decode(const char *path,char *error,size_t cap);
 Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_t *progress);

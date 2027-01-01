@@ -18,8 +18,8 @@ static void tieni(int b,float sec){tasto(b,1);for(float t=0;t<sec;t+=1/60.f)cont
 static void vai(SDL_Rect r){focus_x=r.x+r.w/2;focus_y=r.y+r.h/2;}
 typedef struct {double v[40];} Stato;
 static Stato stato(void){Stato s;memset(&s,0,sizeof s);int n=0;for(int i=0;i<2;i++){AudioDeck*d=&D(i);double a[]={d->playing,d->loop,d->position,d->cue,d->pitch,d->kill,d->echo_out>0,d->fx,d->keylock,d->pad_mode,d->loop_end-d->loop_start,d->track->beat,d->delay_on};for(size_t k=0;k<sizeof a/sizeof*a;k++)s.v[n++]=a[k];for(int k=0;k<2;k++)s.v[n++]=d->hot[k];}
- double g[]={panel_mode,active,expanded,browsing,automix,audio.split_cue,audio.cue_deck,recording.file!=NULL};for(size_t k=0;k<8;k++)s.v[n++]=g[k];return s;}
-static void pronto(int scheda,int aperti){zero();keys_reset();select_held=0;browsing=help=config=0;active=0;panel_mode=scheda;expanded=aperti;D(0).playing=1;audio.split_cue=0;automix=0;if(recording.file)record_toggle();last_tap[0]=last_tap[1]=0;snapshot();}
+ double g[]={panel_mode,active,expanded,browsing,automix,audio.split_cue,audio.cue_deck,recording.on};for(size_t k=0;k<8;k++)s.v[n++]=g[k];return s;}
+static void pronto(int scheda,int aperti){zero();keys_reset();select_held=0;browsing=help=config=0;active=0;panel_mode=scheda;expanded=aperti;D(0).playing=1;audio.split_cue=0;automix=0;if(recording.on)record_toggle();last_tap[0]=last_tap[1]=0;snapshot();}
 int main(void){SDL_Init(SDL_INIT_AUDIO);if(!audio_init(&audio,NULL))return 1;SDL_PauseAudioDevice(audio.device,1);handheld_preview=2;for(int i=0;i<2;i++)audio_install(&audio,i,falso(i));
  static const int frecce[4]={UP,DOWN,LEFT,RIGHT};char n[120];int massimo=0;
  for(int aperti=0;aperti<2;aperti++)for(int scheda=0;scheda<5;scheda++){
