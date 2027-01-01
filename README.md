@@ -86,6 +86,7 @@ F1 mostra la guida nell'app. Il mouse agisce su pulsanti, waveform e fader; la r
 | Frecce su/giù | Pitch ±1% |
 | Y / T | Sync / tap tempo |
 | R / A | Registrazione / automix |
+| F1, poi I | Aiuto, poi About (su Vita e PSP: SELECT, poi triangolo) |
 | P / F / V | Configurazione / schermo intero / scheda CUFFIA |
 | Esc | Chiude pannello; dalla console principale esce |
 

@@ -65,6 +65,9 @@ static SDL_Texture *surface_texture(SDL_Renderer *to,SDL_Surface *from){
 }
 static Audio audio;static Recording recording;static DeckUI decks[2];static View view[2];
 static char tracks[MAX_TRACKS][1024];static int track_count,selection=-1,active,browsing,running=1;
+/* Da cambiare insieme al pacchetto Vita in CMakeLists.txt: 0.5 qui, 01.05 la'. */
+#define DJ_VERSION "0.5"
+/* help: 0 chiuso, 1 comandi, 2 About */
 static int picker_deck=-1,help,config,panel_mode,drag=-1,automix,auto_target=-1,smoke;
 static int handheld_preview;
 typedef struct {char name[256],path[1024];int directory;} BrowserEntry;
@@ -111,6 +114,7 @@ static const char *asset_root="assets";
 static SDL_Color white={194,213,209,255},green={100,240,169,255};
 static void platter_layout(int i,float *cx,float *cy,float *diameter){*cx=124.f+661.f*i;*cy=234.f;*diameter=194.f;}
 static void load(int i,const char *path);
+static const SDL_Rect ABOUT_PC={760,120,150,32},ABOUT_VITA={366,57,116,32};
 static void queue_add(const char *path);static void full_path(const char *in,char *out,size_t cap);
 static float clamp(float x,float a,float b){return x<a?a:x>b?b:x;}
 static void message(const char *s){snprintf(status,sizeof(status),"%s",tr(s));status_time=6;}
@@ -380,6 +384,7 @@ static void fullscreen(void){Uint32 f=SDL_GetWindowFlags(window);SDL_SetWindowFu
 static void action(SDL_Keycode key,int shifted){
  if(key==SDLK_ESCAPE){if(help)help=0;else if(config)config=0;else if(browsing)browsing=0;else running=0;return;}
  if((config||(help&&HANDHELD_ACTIVE))&&(key==SDLK_LEFT||key==SDLK_RIGHT)){language_step(key==SDLK_RIGHT?1:-1);return;}
+ if(help&&(key==SDLK_i||(HANDHELD_ACTIVE&&key==SDLK_l))){help=help==2?1:2;return;}
  if(key==SDLK_F1||key==SDLK_h){help=!help;return;}
  if(browsing){list_key(key);return;}
  if(key>=SDLK_1&&key<=SDLK_8){pad((int)(key-SDLK_1),shifted);return;}
@@ -430,7 +435,7 @@ static void press_transport(int i,int b,int shifted){active=i;if(b==0)cue(shifte
 static void natural_pitch(int i){active=i;audio_lock(&audio);audio.deck[i].pitch=1;audio_unlock(&audio);message("Pitch a zero");}
 static void click(int x,int y,int shifted){
  int n;
- if(help){help=0;return;}
+ if(help){if(inside(ABOUT_PC,x,y))help=help==2?1:2;else help=0;return;}
  if(config){if(x<170||x>854||y<155||y>618){config=0;return;}if(y>270&&y<310)fullscreen();if(y>320&&y<360)record_toggle();if(y>370&&y<410)save_settings();if(y>420&&y<460){audio_lock(&audio);audio.master=.8f;audio.cross=.5f;for(int i=0;i<2;i++){audio.deck[i].gain=audio.deck[i].volume=audio.deck[i].pitch=1;audio.deck[i].sweep=0;audio.deck[i].kill=0;for(int j=0;j<3;j++)audio.deck[i].eq[j]=1;}audio_unlock(&audio);message("Mixer ripristinato");}if(y>470&&y<510)language_step(1);return;}
  if(browsing){list_click(x,y);return;}
  for(int i=0;i<2;i++){int dx=661*i,lx=x-dx;
@@ -661,6 +666,14 @@ static const char *const pc_help[]={"L / clic sul titolo: scegli il brano. B: el
  "K: bassi via. E: uscita con eco. N: tonalita' bloccata. Filtro: scheda LIVE.",
  "La registrazione salva il master stereo, senza includere il cue.",
  "Controller: L2/R2 filtro del deck attivo, con SELECT/SHARE crossfader."};
+/* Chi l'ha fatto: la stessa pagina su PC e console, centrata nel riquadro. */
+static void about_draw(SDL_Rect r){
+ char s[96];int y=r.y+r.h/6;SDL_Rect line={r.x+20,y,r.w-40,40};
+ label("VITA DJ",line,green,0);snprintf(s,sizeof(s),T("Versione %s"),DJ_VERSION);line.y+=40;line.h=28;label(s,line,white,1);
+ line.y+=32;label(T("Console da DJ per PC, PS Vita e PSP"),line,white,1);
+ line.y+=64;line.h=34;label(T("Realizzato da Stefano Basile"),line,white,0);
+ line.y+=58;line.h=28;label(T("Scopri i nostri prodotti:"),line,white,1);line.y+=30;line.h=38;label("8byte.it",line,green,0);
+}
 static void filter_bar(SDL_Rect r,float value,int i){
  int mid=r.x+r.w/2,half=r.w/2-4,x=mid+(int)(value*half);fill(r.x,r.y,r.w,r.h,16,24,26);if(x<mid)fill(x,r.y+2,mid-x,r.h-4,140,84,40);else fill(mid,r.y+2,x-mid,r.h-4,40,98,140);
  color(113,132,124,255);SDL_RenderDrawRect(renderer,&r);SDL_RenderDrawLine(renderer,mid,r.y+3,mid,r.y+r.h-4);label(r.w<100?"FILT":T("FILTRO"),(SDL_Rect){r.x+3,r.y+2,r.w/2-8,r.h-4},white,1);label(i?"B":"A",(SDL_Rect){mid+5,r.y+2,r.w/2-8,r.h-4},white,1);fill(x-3,r.y+1,6,r.h-2,225,232,216);
@@ -765,7 +778,7 @@ static void render_vita(SDL_Texture **discs,float dt){
  label(status_time>0?status:KEYS_ONLY?T("START play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano"):T("CROCE play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano"),(SDL_Rect){12,488,936,24},green,1);label(KEYS_ONLY?T("FRECCE scegli   X premi   L+frecce filtro/pitch   R+frecce cross/volume   SELECT aiuto"):T("L deck A   R deck B   START apre i pad   SELECT aiuto   SELECT + tasto: altri comandi"),(SDL_Rect){12,512,936,24},white,1);
  focus_draw();
  if(browsing)list_draw();
- if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text(T("VITA DJ - COMANDI"),98,62,green,0);char language[120];snprintf(language,sizeof(language),T("LINGUA: %s"),lang_label());fill(490,56,384,34,20,44,40);label(language,(SDL_Rect){520,60,324,26},green,1);label("<",(SDL_Rect){494,60,24,26},white,0);label(">",(SDL_Rect){846,60,24,26},white,0);if(KEYS_ONLY)for(int k=0;k<12;k++)label_left(T(psp_help[k]),(SDL_Rect){100,98+k*32,770,28});else for(int k=0;k<14;k++)label_left(T(vita_help[k]),(SDL_Rect){100,94+k*28,770,24});}
+ if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text(help==2?"VITA DJ":T("VITA DJ - COMANDI"),98,62,green,0);if(help)box_button(help==2?T("△ COMANDI"):"\xe2\x96\xb3 ABOUT",ABOUT_VITA,0,1);char language[120];snprintf(language,sizeof(language),T("LINGUA: %s"),lang_label());fill(490,56,384,34,20,44,40);label(language,(SDL_Rect){520,60,324,26},green,1);label("<",(SDL_Rect){494,60,24,26},white,0);label(">",(SDL_Rect){846,60,24,26},white,0);if(help==2)about_draw((SDL_Rect){76,92,808,400});else if(KEYS_ONLY)for(int k=0;k<12;k++)label_left(T(psp_help[k]),(SDL_Rect){100,98+k*32,770,28});else for(int k=0;k<14;k++)label_left(T(vita_help[k]),(SDL_Rect){100,94+k*28,770,24});}
  SDL_RenderPresent(renderer);
 }
 static void drag_control_vita(int kind,int x,int y){
@@ -781,6 +794,7 @@ static void begin_drag_vita(int kind,int x,int y){drag=kind;drag_control_vita(ki
 static void click_vita(int x,int y,int shifted){
  int n;
  if((help||config)&&x>=490&&x<=884&&y>=48&&y<92){language_step(1);return;}
+ if(help&&inside(ABOUT_VITA,x,y)){help=help==2?1:2;return;}
  if(help||config){help=config=0;return;}
  if(browsing){list_click(x,y);return;}
  for(int i=0;i<2;i++){
@@ -831,7 +845,7 @@ static void render(SDL_Texture **discs,float dt){
 
  if(browsing)list_draw();
  if(config){fill(170,155,684,463,10,20,23);text(T("CONFIGURAZIONE PC"),195,179,green,0);char s[160];snprintf(s,sizeof(s),T("Audio: %s - stereo %d Hz - PCM float"),SDL_GetCurrentAudioDriver()?SDL_GetCurrentAudioDriver():T("non disponibile"),DJ_RATE);text(s,195,217,white,1);button(T("SCHERMO INTERO / F"),195,275,625,33,0);button(recording.file?T("FERMA E SALVA REGISTRAZIONE"):T("REGISTRA IL MIX IN WAV"),195,325,625,33,recording.file!=NULL);button(T("SALVA VOLUMI, EQ E CROSSFADER"),195,375,625,33,0);button(T("RIPRISTINA MIXER"),195,425,625,33,0);text(T("Uscita audio: dispositivo predefinito del sistema."),195,530,white,1);char language[120];snprintf(language,sizeof(language),T("LINGUA: %s"),lang_label());button(language,195,475,625,33,0);text(T("Clic fuori dal pannello o ESC per chiudere."),195,570,white,1);}
- if(help){fill(100,112,824,545,9,18,23);text(T("VITA DJ - COMANDI PC"),122,129,green,0);for(int i=0;i<16;i++)text(T(pc_help[i]),122,173+i*29,white,1);}
+ if(help){fill(100,112,824,545,9,18,23);text(help==2?"VITA DJ":T("VITA DJ - COMANDI PC"),122,129,green,0);box_button(help==2?T("I  COMANDI"):"I  ABOUT",ABOUT_PC,0,1);if(help==2)about_draw((SDL_Rect){100,152,824,505});else for(int i=0;i<16;i++)text(T(pc_help[i]),122,173+i*29,white,1);}
  SDL_RenderPresent(renderer);
 }
 /* ---- PSP: non c'e' il touch. Un comando e' sempre evidenziato: le frecce passano al vicino, X lo preme.

@@ -36,7 +36,7 @@ if(VITA)
  # ATTRIBUTE2=12: tutta la memoria che la console puo' dare, per i brani lunghi
  set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
  vita_create_self(eboot.bin vitadj UNSAFE)
- vita_create_vpk(vitadj.vpk "VITADJ001" eboot.bin NAME "Vita DJ" VERSION "01.04"
+ vita_create_vpk(vitadj.vpk "VITADJ001" eboot.bin NAME "Vita DJ" VERSION "01.05"
  FILE assets/icon0.png sce_sys/icon0.png
  FILE vita/pic0.png sce_sys/pic0.png
  FILE vita/livearea/bg.png sce_sys/livearea/contents/bg.png
