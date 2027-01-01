@@ -122,7 +122,16 @@ Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/des
 
 ## PSP e PS Vita
 
-Le build PSP e Vita sono state generate con gli SDK locali; a ottobre 2026 una versione precedente è stata avviata su una PS Vita vera (caricamento dell'MP3, disco che gira, mixer). La versione attuale gira nell'emulatore Vita3K e va ancora provata su una Vita vera; quella PSP si compila ma non è mai stata provata su console. Servono gli SDK con SDL2, SDL2_ttf, libmpg123 e dipendenze. Configurazioni basate sugli esempi ufficiali SDL2:
+La versione 0.4 è stata collaudata su una PS Vita vera il 1° gennaio 2027: 264 controlli sui tasti dello schermo, tasti fisici e touch simulati dalla console, e un mix registrato con tutte le funzioni. Quella PSP si compila ma non è mai stata provata su console.
+
+| Sulla Vita vera | Immagini al secondo | Motore audio, punta massima | Buchi nell'audio |
+|---|---|---|---|
+| Due brani a tempo | 60 | 14% | 0 |
+| Tutti gli effetti, key lock, bassi, filtro, 8 campioni e registrazione insieme | 59 | 51% | 0 |
+
+Un MP3 di tre minuti e mezzo è pronto in circa 10 secondi, mentre l'altro brano continua a suonare.
+
+ Servono gli SDK con SDL2, SDL2_ttf, libmpg123 e dipendenze. Configurazioni basate sugli esempi ufficiali SDL2:
 
 ```sh
 # SDL2_TTF_DIR serve solo se SDL2_ttf non è nel VitaSDK
