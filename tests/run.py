@@ -47,6 +47,9 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
     def tasti():
         run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/buttons_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'buttons-test'),*ui_flags,'-lm'],cwd=root)
         run([str(d/'buttons-test')],cwd=d,env={**env,'SDL_VIDEODRIVER':'dummy'})
+    def tasti_psp():
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/keys_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'keys-test'),*ui_flags,'-lm'],cwd=root)
+        (d/'psp').mkdir(); run([str(d/'keys-test')],cwd=d/'psp',env={**env,'SDL_VIDEODRIVER':'dummy'})
     def controller():
         run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/controller_test.c','src/audio.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'controller-test'),*ui_flags,'-lm'],cwd=root)
         (d/'pad').mkdir(); run([str(d/'controller-test')],cwd=d/'pad',env={**env,'SDL_VIDEODRIVER':'dummy'})
@@ -73,5 +76,5 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
             if expected==0:assert result.stdout.strip()=="/tmp/Il mio brano – l'estate.mp3"
         print('Picker tests passed: Unicode/spaces/apostrophes, cancel, error')
     # Gruppi indipendenti, quattro alla volta: se uno fallisce si vede comunque l'esito degli altri.
-    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,controller,formati,comandi,audio,geometria,psp,selettore)]
+    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,controller,formati,comandi,audio,geometria,psp,selettore)]
     for job in jobs: job.result()

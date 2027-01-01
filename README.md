@@ -14,7 +14,7 @@ Brani e copertine di prova creati apposta, qui a tempo fra loro con SYNC. Il mix
 
 ![Vita DJ su PC](immagini/pc.png)
 
-Le viste console sono prese dall'anteprima su PC (`--vita-window`, `--psp-window`). Questa è una PS Vita vera, ripresa a ottobre 2026 con la grafica precedente:
+La vista Vita è presa dall'anteprima su PC (`--vita-window`), quella PSP dall'emulatore PPSSPP. Questa è una PS Vita vera, ripresa a ottobre 2026 con la grafica precedente:
 
 ![Vita DJ su una PS Vita vera](immagini/vita-vera.jpg)
 
@@ -87,7 +87,7 @@ F1 mostra la guida nell'app. Il mouse agisce su pulsanti, waveform e fader; la r
 | P / F / V | Configurazione / schermo intero / scheda CUFFIA |
 | Esc | Chiude pannello; dalla console principale esce |
 
-### Tasti su Vita e PSP
+### Tasti su Vita
 
 | Tasto | Azione |
 |---|---|
@@ -104,6 +104,30 @@ F1 mostra la guida nell'app. Il mouse agisce su pulsanti, waveform e fader; la r
 | SELECT + quadrato / triangolo | Bassi via / uscita con eco |
 | Levette | Scratch sui due piatti (Vita) |
 | SELECT + L / R | CUE A / CUE B: anteprima in cuffia |
+
+### Tasti su PSP
+
+La PSP non ha il touch: un comando è sempre evidenziato in giallo.
+
+| Tasto | Azione |
+|---|---|
+| Frecce | Passano al comando vicino |
+| X | Preme il comando; su fader e filtri si tiene premuto e si muove con le frecce |
+| START | Play / pausa |
+| Cerchio / quadrato / triangolo | CUE / SYNC / scegli il brano |
+| L / R | Deck A / deck B |
+| R + sinistra, destra / su, giù | Crossfader / volume del deck attivo |
+| L + sinistra, destra / su, giù | Filtro / pitch del deck attivo |
+| SELECT | Aiuto |
+| SELECT + START | Apre e chiude i pad |
+| SELECT + su, giù | Salto di 4 battute |
+| SELECT + X | Loop; su un pad cancella il cue o il campione |
+| SELECT + sinistra, destra | Loop lungo la metà / il doppio |
+| SELECT + quadrato / triangolo | Bassi via / uscita con eco |
+| SELECT + L / R | CUE A / CUE B: anteprima in cuffia |
+| Levetta | Scratch del deck attivo |
+
+Crossfader, filtro, pitch ed equalizzatore si fermano un attimo sul centro: per passare oltre si ripreme la freccia.
 
 ### Controller PS4 (facoltativo)
 
@@ -122,7 +146,7 @@ Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/des
 
 ## PSP e PS Vita
 
-La versione 0.4 è stata collaudata su una PS Vita vera il 1° gennaio 2027: 264 controlli sui tasti dello schermo, tasti fisici e touch simulati dalla console, e un mix registrato con tutte le funzioni. Quella PSP si compila ma non è mai stata provata su console.
+La versione 0.4 è stata collaudata su una PS Vita vera il 1° gennaio 2027: 264 controlli sui tasti dello schermo, tasti fisici e touch simulati dalla console, e un mix registrato con tutte le funzioni. Quella PSP gira nell'emulatore PPSSPP, ma non è ancora stata provata su una PSP vera.
 
 | Sulla Vita vera | Immagini al secondo | Motore audio, punta massima | Buchi nell'audio |
 |---|---|---|---|
@@ -143,7 +167,7 @@ cmake --build build-psp
 
 Vita: assets nel VPK, brani rilevati nella cartella scelta dal browser oppure in `ux0:/data/vitadj/music/`. PSP: EBOOT.PBP e `assets/` nella stessa cartella `PSP/GAME/VitaDJ/`, MP3 in `ms0:/MUSIC/`. Elenco per cartella, massimo 256 elementi visibili.
 
-Su Vita (960×544) e PSP (480×272) il rendering riempie il 16:9 e le copertine dei dischi mantengono la forma circolare; sulle console la finestra parte a schermo intero senza barra del titolo. Su PSP il decoder analizza l'MP3 senza conservarne tutto il PCM e la riproduzione usa una cache circolare di quattro secondi per deck, alimentata da thread separati; seek e scratch riposizionano il decoder. La memoria PCM non cresce con la durata della traccia. L'analisi iniziale legge comunque l'intero MP3 per durata, waveform e BPM, quindi i tempi dipendono dalla velocità della PSP e della memory stick. Il test automatico PSP simula la cache e il seek; resta da provare il suono sull'hardware o su un emulatore PSP. Su PC il limite è 512 MiB per deck e su Vita 88 MiB; il VPK chiede alla console la memoria estesa e il programma la velocità massima. Il selettore nativo Linux usa zenity; sulle console c'è il browser delle memorie. Le registrazioni vanno in `ux0:/data/vitadj/recordings` su Vita e in `ms0:/PSP/GAME/VitaDJ/recordings` su PSP.
+Su Vita (960×544) e PSP (480×272) il rendering riempie il 16:9 e le copertine dei dischi mantengono la forma circolare; sulle console la finestra parte a schermo intero senza barra del titolo. Su PSP il decoder analizza l'MP3 senza conservarne tutto il PCM e la riproduzione usa una cache circolare di quattro secondi per deck, alimentata da thread separati; seek e scratch riposizionano il decoder. La memoria PCM non cresce con la durata della traccia. L'analisi iniziale legge comunque l'intero MP3 per durata, waveform e BPM, quindi i tempi dipendono dalla velocità della PSP e della memory stick. Il test automatico PSP simula la cache e il seek; nell'emulatore, a 333 MHz, il motore audio usa circa il 15% del tempo con due brani e il 29% con filtro e 8 effetti, ma i tempi di una PSP vera possono essere diversi e vanno misurati. Un MP3 di tre minuti e mezzo si carica in circa 20 secondi, circa 35 se l'altro deck suona. Su PC il limite è 512 MiB per deck e su Vita 88 MiB; il VPK chiede alla console la memoria estesa e il programma la velocità massima. Il selettore nativo Linux usa zenity; sulle console c'è il browser delle memorie. Le registrazioni vanno in `ux0:/data/vitadj/recordings` su Vita e in `ms0:/PSP/GAME/VitaDJ/recordings` su PSP.
 
 ## Verifiche
 

@@ -25,10 +25,26 @@
 #else
 #define COVER_LIMIT (16u*1024u*1024u)
 #endif
+#ifdef __PSP__
+#define MP3_BUFFER (32*1024)
+#define DJ_LIGHT 1
+#else
+#define MP3_BUFFER (128*1024)
+#define DJ_LIGHT 0
+#endif
+/* mpg123 legge pochi byte per volta e sulle console ogni lettura costa: qui il file arriva a pezzi grandi. */
+static ssize_t mp3_read(void *file,void *out,size_t n){size_t got=fread(out,1,n,file);return !got&&ferror((FILE*)file)?-1:(ssize_t)got;}
+static off_t mp3_seek(void *file,off_t to,int from){return fseek(file,(long)to,from)?-1:(off_t)ftell(file);}
+static void mp3_close(void *file){fclose(file);}
+static int mp3_open(mpg123_handle *m,const char *path){
+ if(mpg123_replace_reader_handle(m,mp3_read,mp3_seek,mp3_close)!=MPG123_OK)return 0;
+ FILE *file=fopen(path,"rb");if(!file)return 0;
+ setvbuf(file,NULL,_IOFBF,MP3_BUFFER);return mpg123_open_handle(m,file)==MPG123_OK;
+}
 static float clamp(float x,float lo,float hi){return x<lo?lo:x>hi?hi:x;}
 #ifdef __PSP__
 static void stream_configure(mpg123_handle *m){mpg123_param(m,MPG123_FORCE_RATE,DJ_RATE,0);mpg123_param(m,MPG123_ADD_FLAGS,MPG123_FORCE_STEREO,0);mpg123_format_none(m);mpg123_format(m,DJ_RATE,MPG123_STEREO,MPG123_ENC_SIGNED_16);}
-static int stream_worker(void *data){Track *t=data;int err=0;mpg123_handle *m=mpg123_new(NULL,&err);if(!m)return 0;stream_configure(m);if(mpg123_open(m,t->path)!=MPG123_OK){mpg123_delete(m);return 0;}unsigned char decoded[16384];while(!SDL_AtomicGet(&t->stream_stop)){SDL_LockMutex(t->stream_mutex);long long wanted=t->stream_request;int seek_needed=0;if(wanted<t->stream_start){t->stream_start=t->stream_end=wanted;seek_needed=1;}else if(wanted>=t->stream_end&&t->stream_end>t->stream_start){seek_needed=(wanted!=t->stream_end);t->stream_start=t->stream_end=wanted;}else if(t->stream_end==t->stream_start&&wanted!=t->stream_start){t->stream_start=t->stream_end=wanted;seek_needed=1;}if(seek_needed){SDL_UnlockMutex(t->stream_mutex);if(mpg123_seek(m,wanted,SEEK_SET)<0)SDL_Delay(4);continue;}
+static int stream_worker(void *data){Track *t=data;int err=0;mpg123_handle *m=mpg123_new(NULL,&err);if(!m)return 0;stream_configure(m);if(!mp3_open(m,t->path)){mpg123_delete(m);return 0;}unsigned char decoded[16384];while(!SDL_AtomicGet(&t->stream_stop)){SDL_LockMutex(t->stream_mutex);long long wanted=t->stream_request;int seek_needed=0;if(wanted<t->stream_start){t->stream_start=t->stream_end=wanted;seek_needed=1;}else if(wanted>=t->stream_end&&t->stream_end>t->stream_start){seek_needed=(wanted!=t->stream_end);t->stream_start=t->stream_end=wanted;}else if(t->stream_end==t->stream_start&&wanted!=t->stream_start){t->stream_start=t->stream_end=wanted;seek_needed=1;}if(seek_needed){SDL_UnlockMutex(t->stream_mutex);if(mpg123_seek(m,wanted,SEEK_SET)<0)SDL_Delay(4);continue;}
   if(wanted>t->stream_start)t->stream_start=wanted;
   if(t->stream_end-t->stream_start>=(long long)DJ_STREAM_FRAMES){SDL_UnlockMutex(t->stream_mutex);SDL_Delay(2);continue;}long long write_at=t->stream_end;size_t room=(size_t)(DJ_STREAM_FRAMES-(t->stream_end-t->stream_start));SDL_UnlockMutex(t->stream_mutex);
   size_t bytes=0;int result=mpg123_read(m,decoded,sizeof(decoded),&bytes);size_t frames=bytes/4;if(frames>room)frames=room;SDL_LockMutex(t->stream_mutex);wanted=t->stream_request;if(t->stream_end==write_at&&wanted>=t->stream_start&&wanted<t->stream_end+(long long)frames){for(size_t i=0;i<frames;i++){size_t at=(size_t)((write_at+(long long)i)%DJ_STREAM_FRAMES);t->stream_pcm[at*2]=((int16_t*)decoded)[i*2];t->stream_pcm[at*2+1]=((int16_t*)decoded)[i*2+1];}t->stream_end+=(long long)frames;}
@@ -154,10 +170,6 @@ static int resample_store(Resampler *r,Store *s,char *error,size_t cap){
  if(n&&!store_add(s,out,n,error,cap))return 0;
  size_t used=(size_t)r->at;if(used>r->have)used=r->have;memmove(r->in,r->in+used*2,(r->have-used)*2*sizeof(float));r->have-=used;r->at-=(double)used;return 1;
 }
-/* mpg123 legge pochi byte per volta e sulla Vita ogni lettura costa: qui il file arriva a pezzi da 128 KB. */
-static ssize_t mp3_read(void *file,void *out,size_t n){size_t got=fread(out,1,n,file);return !got&&ferror((FILE*)file)?-1:(ssize_t)got;}
-static off_t mp3_seek(void *file,off_t to,int from){return fseek(file,(long)to,from)?-1:(off_t)ftell(file);}
-static void mp3_close(void *file){fclose(file);}
 static void set_cover(Track *t,const unsigned char *bytes,size_t size);
 /* WAV, AIFF, FLAC, OGG e OPUS. */
 static int decode_source(Store *s,const char *path,char *error,size_t cap,SDL_atomic_t *progress){
@@ -197,19 +209,12 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
 #endif
  m=mpg123_new(NULL,&err);
 #ifdef __PSP__
- float *env=NULL,env_low=0;size_t env_count=0;long long estimated_frames=0;
+ float *env=NULL,env_low=0;size_t env_count=0,env_at=0,env_hop=0;int wave_bin=0;long long wave_next=0;long long estimated_frames=0;
 #endif
  if(!m||!t){snprintf(error,cap,"Memoria insufficiente");goto fail;}
  mpg123_param(m,MPG123_FORCE_RATE,DJ_RATE,0);mpg123_param(m,MPG123_ADD_FLAGS,MPG123_FORCE_STEREO,0);
  mpg123_format_none(m);mpg123_format(m,DJ_RATE,MPG123_STEREO,MPG123_ENC_SIGNED_16);
-#ifndef __PSP__
- if(mpg123_replace_reader_handle(m,mp3_read,mp3_seek,mp3_close)!=MPG123_OK){snprintf(error,cap,"Decoder MP3 non disponibile");goto fail;}
- FILE *file=fopen(path,"rb");if(!file){snprintf(error,cap,"MP3 non leggibile");goto fail;}
- setvbuf(file,NULL,_IOFBF,128*1024);
- if(mpg123_open_handle(m,file)!=MPG123_OK){
-#else
- if(mpg123_open(m,path)!=MPG123_OK){
-#endif
+ if(!mp3_open(m,path)){
  snprintf(error,cap,"MP3 non leggibile: %s",mpg123_strerror(m));goto fail;}
  struct stat file_info;long long file_bytes=stat(path,&file_info)==0?(long long)file_info.st_size:0;unsigned char block[16384] __attribute__((aligned(4)));
 #ifdef __PSP__
@@ -222,7 +227,11 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
  if(bytes){
 #ifdef __PSP__
   size_t count=bytes/4;long long source=mpg123_tell_stream(m);long long start_frame=estimated_frames;estimated_frames+=(long long)count;long long byte_pos=source>0?source:0;int fallback_bin=file_bytes>0?(int)(byte_pos*DJ_WAVE/file_bytes):0;
-  for(size_t q=0;q<count;q++){int16_t *v=(int16_t*)block+q*2;float amp=(fabsf((float)v[0])+fabsf((float)v[1]))/65536.f;int bin=known_frames>0?(int)(((start_frame+(long long)q)*DJ_WAVE)/known_frames):fallback_bin;if(bin<0)bin=0;if(bin>=DJ_WAVE)bin=DJ_WAVE-1;if(amp>t->wave[bin])t->wave[bin]=amp;size_t ei=(size_t)(start_frame+(long long)q)/441;float e=env_sample(&env_low,v[0],v[1]);if(ei<18000){env[ei]+=e/441.f;if(ei>=env_count)env_count=ei+1;}}
+  /* I conti a 64 bit sulla PSP sono lenti: si fanno solo quando si cambia casella. */
+  for(size_t q=0;q<count;q++){int16_t *v=(int16_t*)(void*)block+q*2;float amp=(fabsf((float)v[0])+fabsf((float)v[1]))/65536.f;
+   if(known_frames<=0)wave_bin=fallback_bin;else if(start_frame+(long long)q>=wave_next){wave_bin=(int)((start_frame+(long long)q)*DJ_WAVE/known_frames);wave_next=((long long)(wave_bin+1)*known_frames+DJ_WAVE-1)/DJ_WAVE;}
+   int bin=wave_bin<0?0:wave_bin>=DJ_WAVE?DJ_WAVE-1:wave_bin;if(amp>t->wave[bin])t->wave[bin]=amp;
+   float e=env_sample(&env_low,v[0],v[1]);if(env_at<18000){env[env_at]+=e/441.f;env_count=env_at+1;}if(++env_hop==441){env_hop=0;env_at++;}}
 #else
   if(!store_add(&store,(const int16_t*)(void*)block,bytes/4,error,cap))goto fail;
 #endif
@@ -329,7 +338,17 @@ void audio_render(Audio *a,float *out,size_t frames){
  Svf sweep[2]={{0}},kill1=svf_make(200,.765f),kill2=svf_make(200,1.848f);
  struct {float alpha,tremolo,tremolo_step,lag,lag_step;size_t echo;} once[2]={{0}};
  for(int j=0;j<2;j++){const AudioDeck *d=&a->deck[j];once[j].echo=(size_t)(clamp(d->delay_seconds,.04f,.95f)*DJ_RATE);if(d->filter!=0){float amount=fabsf(d->filter),cutoff=d->filter>0?18000*powf(150.f/18000,amount):60*powf(7000.f/60,amount);once[j].alpha=1-expf(-6.283185307f*cutoff/DJ_RATE);}}
+#ifdef __PSP__
+ /* La PSP non ha i numeri doppi in hardware. Quando il brano va dritto si usa un indice intero
+    nella cache e la posizione vera si aggiorna solo ogni 32 campioni. */
+ struct {int ok,run;size_t at;float frac,pitch;} quick[2]={{0}};
+#endif
  for(size_t f=0;f<frames;f++){
+#ifdef __PSP__
+ if(!(f&31))for(int j=0;j<2;j++){AudioDeck *d=&a->deck[j];Track *t=d->track;if(quick[j].run)d->position+=(double)d->pitch*quick[j].run;quick[j].run=quick[j].ok=0;if(!t||!d->playing||d->scratching||!t->stream_pcm)continue;
+  long long p=(long long)d->position;int span=(int)(d->pitch*32)+3;if(p<t->stream_start||p+span>=t->stream_end||p+span>=(long long)t->frames||(d->loop&&p+span>=(long long)d->loop_end))continue;
+  quick[j].ok=1;quick[j].at=(size_t)p%DJ_STREAM_FRAMES;quick[j].frac=(float)(d->position-(double)p);quick[j].pitch=d->pitch;}
+#endif
  float mix[2]={0},deck_mix[2][2]={{0}};
  for(int j=0;j<2;j++){
  AudioDeck *d=&a->deck[j];Track *t=d->track;int moving=d->playing||d->scratching;if(!t||(!moving&&d->echo_out<=0))continue;
@@ -346,18 +365,26 @@ void audio_render(Audio *a,float *out,size_t frames){
  }
  if(!(f&31)){d->sweep_now+=(d->sweep-d->sweep_now)*.12f;float s=d->sweep_now;if(fabsf(s)>.02f)sweep[j]=svf_make(s<0?18000*powf(120.f/18000,-s):20*powf(300,s),.9f);}
  d->kill_now+=((d->kill?1.f:0.f)-d->kill_now)*.003f;float amount=clamp((fabsf(d->sweep_now)-.03f)/.05f,0,1);
- double scratch_step=0;if(d->scratching){scratch_step=fmax(-8,fmin(8,(d->scratch_target-d->position)*.008));d->scratch_speed=scratch_step;d->position=fmax(0,fmin(d->position+scratch_step,t->frames-2));}
+ int key=0;size_t at=0;float frac=0;double scratch_step=0;
+#ifdef __PSP__
+ const int16_t *here=NULL,*after=NULL;if(quick[j].ok){size_t n=quick[j].at+1;if(n>=DJ_STREAM_FRAMES)n=0;here=t->stream_pcm+quick[j].at*2;after=t->stream_pcm+n*2;frac=quick[j].frac;}else
+#endif
+ {
+ if(d->scratching){scratch_step=fmax(-8,fmin(8,(d->scratch_target-d->position)*.008));d->scratch_speed=scratch_step;d->position=fmax(0,fmin(d->position+scratch_step,t->frames-2));}
  if(d->loop&&!d->scratching&&d->position>=d->loop_end)d->position=d->loop_start+fmod(d->position-d->loop_start,d->loop_end-d->loop_start);
  if(d->position>=t->frames-1){d->playing=0;continue;}
- size_t at=(size_t)d->position;float frac=(float)(d->position-at);int key=0;
+ at=(size_t)d->position;frac=(float)(d->position-at);
 #ifndef __PSP__
  key=d->keylock&&!d->scratching;
  if(key){if(llabs(d->grain-(long long)d->position)>6000)grain_next(d);else if(d->grain_left<=0){if(fabsf(d->pitch-1)<.0005f)d->grain_left=GRAIN;else grain_next(d);}}
 #endif
+ }
  for(int c=0;c<2;c++){
  float x;
 #ifndef __PSP__
  if(key){x=grain_at(t,d->grain,c);if(d->grain_fade>0){float k=(float)d->grain_fade/GRAIN_FADE;x=x*(1-k)+grain_at(t,d->grain_old,c)*k;}x/=32768.f;}else
+#else
+ if(here)x=(here[c]*(1-frac)+after[c]*frac)*(1/32768.f);else
 #endif
  x=(track_sample(t,at,c)*(1-frac)+track_sample(t,at+1,c)*frac)/32768.f;
  d->low[c]+=.028f*(x-d->low[c]);d->high[c]+=.30f*(x-d->high[c]);
@@ -366,8 +393,8 @@ void audio_render(Audio *a,float *out,size_t frames){
  if(d->kill_now>.001f){float high,low;low=svf_run(&kill1,d->kill_state[c],x,&high);low=svf_run(&kill2,d->kill_state[c]+2,high,&high);(void)low;x+=(high-x)*d->kill_now;}
  if(amount>0){float high,low=svf_run(&sweep[j],d->sweep_state[c],x,&high);x+=((d->sweep_now<0?low:high)-x)*amount;}
  float dry=x;
- if(d->scratching&&fabs(scratch_step)<.015)dry=x=0;
- if(!d->fx_enabled)d->delay[d->delay_at*2+c]=x;
+ if(d->scratching&&fabsf((float)scratch_step)<.015f)dry=x=0;
+ if(!d->fx_enabled||(DJ_LIGHT&&!d->fx&&!d->delay_on&&d->filter==0))d->delay[d->delay_at*2+c]=x;
  else{
  if(d->filter!=0){float alpha=once[j].alpha;d->filter_state[c]+=alpha*(x-d->filter_state[c]);x=d->filter>0?d->filter_state[c]:x-d->filter_state[c];}
  if(d->fx&DJ_FX_DRIVE)x=soft(x*5)*.65f;
@@ -384,7 +411,11 @@ void audio_render(Audio *a,float *out,size_t frames){
  x*=d->gain;deck_mix[j][c]+=x;x*=d->volume;if(fabsf(x)>d->peak)d->peak=fabsf(x);mix[c]+=x*weights[j];
  }
  if(++d->delay_at>=DJ_RATE)d->delay_at=0;
- once[j].tremolo+=once[j].tremolo_step;once[j].lag+=once[j].lag_step;d->fx_phase+=1.f/DJ_RATE;if(d->fx_phase>100)d->fx_phase-=100;if(key){d->grain++;d->grain_old++;d->grain_left--;if(d->grain_fade>0)d->grain_fade--;}if(!d->scratching)d->position+=d->pitch;
+ once[j].tremolo+=once[j].tremolo_step;once[j].lag+=once[j].lag_step;d->fx_phase+=1.f/DJ_RATE;if(d->fx_phase>100)d->fx_phase-=100;if(key){d->grain++;d->grain_old++;d->grain_left--;if(d->grain_fade>0)d->grain_fade--;}
+#ifdef __PSP__
+ if(quick[j].ok){quick[j].run++;quick[j].frac+=quick[j].pitch;while(quick[j].frac>=1){quick[j].frac-=1;if(++quick[j].at>=DJ_STREAM_FRAMES)quick[j].at=0;}}else
+#endif
+ if(!d->scratching)d->position+=d->pitch;
  }
  for(int j=0;j<DJ_PADS;j++){Sampler *s=&a->sample[j];if(!s->playing||!s->pcm)continue;size_t at=(size_t)s->position;if(at>=s->frames){s->playing=0;continue;}mix[0]+=s->pcm[2*at]/32768.f*.5f;mix[1]+=s->pcm[2*at+1]/32768.f*.5f;s->position++;}
  /* Limitatore: quando il suono si accumula abbassa tutto un attimo, invece di tagliare le punte. */
@@ -393,6 +424,7 @@ void audio_render(Audio *a,float *out,size_t frames){
  if(a->recording){size_t next=(a->record_write+1)%DJ_RECORD_RING;if(next==a->record_read){a->recording=0;a->record_overflow=1;}else{for(int c=0;c<2;c++)a->record[a->record_write*2+c]=(int16_t)(master[c]*32767);a->record_write=next;}}
  }
 #ifdef __PSP__
+ for(int j=0;j<2;j++)if(quick[j].run)a->deck[j].position+=(double)a->deck[j].pitch*quick[j].run;
  for(int j=1;j>=0;j--){Track *t=a->deck[j].track;if(t&&t->stream_mutex)SDL_UnlockMutex(t->stream_mutex);}
 #endif
 }

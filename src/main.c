@@ -28,8 +28,15 @@
 #else
 #define HANDHELD_PSP 0
 #endif
+/* La PSP disegna a meta' misura: le lettere si preparano gia' piccole, cosi' restano nitide. */
+#define TEXT_SCALE (KEYS_ONLY?2:1)
+/* Comandi senza touch: PSP vera o sua anteprima su PC. */
+#define KEYS_ONLY (HANDHELD_PSP || handheld_preview==2)
 #define HANDHELD_ACTIVE (HANDHELD_UI || handheld_preview)
 #define TAU 6.283185307f
+#ifdef __PSP__
+#include <psppower.h>
+#endif
 #ifdef __vita__
 #include <psp2/ctrl.h>
 #include <psp2/power.h>
@@ -42,6 +49,17 @@ typedef struct {SDL_Thread *thread;SDL_atomic_t done,progress;Track *result;char
 typedef struct {LoadJob *job;Track *next;const Track *cover_owner;SDL_Texture *cover_texture;float time,angle,arm_deploy;int changing,autoplay;float loop_beats;double next_cue,next_hot[8];float parked;} DeckUI;
 typedef struct {Track *track;double position,cue,hot[8],loop_start,loop_end;int playing,loop,pad_mode,fx,scratching,fx_enabled,effects[8];float pitch,gain,volume,eq[3],wet,filter,peak,feedback,delay_seconds,sweep;int delay_on,kill,keylock,echo;} View;
 static SDL_Renderer *renderer;static SDL_Window *window;static TTF_Font *font,*small;static SDL_Texture *platter_base_texture;
+/* Sulla PSP SDL sceglierebbe da solo un formato con un bit di trasparenza: lettere e dischi perdono i bordi. */
+static SDL_Texture *surface_texture(SDL_Renderer *to,SDL_Surface *from){
+#ifdef __PSP__
+ SDL_Surface *full=SDL_ConvertSurfaceFormat(from,SDL_PIXELFORMAT_ABGR8888,0);if(!full)return NULL;
+ SDL_Texture *t=SDL_CreateTexture(to,SDL_PIXELFORMAT_ABGR8888,SDL_TEXTUREACCESS_STATIC,full->w,full->h);
+ if(t){SDL_UpdateTexture(t,NULL,full->pixels,full->pitch);SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);}
+ SDL_FreeSurface(full);return t;
+#else
+ return SDL_CreateTextureFromSurface(to,from);
+#endif
+}
 static Audio audio;static Recording recording;static DeckUI decks[2];static View view[2];
 static char tracks[MAX_TRACKS][1024];static int track_count,selection,active,browsing,running=1;
 static int picker_deck=-1,help,config,panel_mode,drag=-1,automix,auto_target=-1,smoke;
@@ -92,7 +110,7 @@ static void load(int i,const char *path);
 static void queue_add(const char *path);static void full_path(const char *in,char *out,size_t cap);
 static float clamp(float x,float a,float b){return x<a?a:x>b?b:x;}
 static void message(const char *s){snprintf(status,sizeof(status),"%s",s);status_time=6;}
-static SDL_Texture *texture(const char *name,int key){char p[512];snprintf(p,sizeof(p),"%s/%s",asset_root,name);SDL_Surface *s=SDL_LoadBMP(p);if(!s){fprintf(stderr,"%s\n",SDL_GetError());return NULL;}if(key)SDL_SetColorKey(s,SDL_TRUE,SDL_MapRGB(s->format,255,0,255));SDL_Texture *t=SDL_CreateTextureFromSurface(renderer,s);SDL_FreeSurface(s);return t;}
+static SDL_Texture *texture(const char *name,int key){char p[512];snprintf(p,sizeof(p),"%s/%s",asset_root,name);SDL_Surface *s=SDL_LoadBMP(p);if(!s){fprintf(stderr,"%s\n",SDL_GetError());return NULL;}if(key)SDL_SetColorKey(s,SDL_TRUE,SDL_MapRGB(s->format,255,0,255));SDL_Texture *t=surface_texture(renderer,s);SDL_FreeSurface(s);return t;}
 static SDL_Texture *make_platter_base(void){
  const int side=320,center=159;SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormat(0,side,side,32,SDL_PIXELFORMAT_ARGB8888);if(!surface)return NULL;
  if(SDL_MUSTLOCK(surface))SDL_LockSurface(surface);
@@ -104,7 +122,7 @@ static SDL_Texture *make_platter_base(void){
   Uint32 pixel=SDL_MapRGBA(surface->format,red,green_c,blue,alpha);memcpy((Uint8*)surface->pixels+y*surface->pitch+x*4,&pixel,4);
  }
  if(SDL_MUSTLOCK(surface))SDL_UnlockSurface(surface);
- SDL_Texture *result=SDL_CreateTextureFromSurface(renderer,surface);SDL_FreeSurface(surface);if(result)SDL_SetTextureBlendMode(result,SDL_BLENDMODE_BLEND);return result;
+ SDL_Texture *result=surface_texture(renderer,surface);SDL_FreeSurface(surface);if(result)SDL_SetTextureBlendMode(result,SDL_BLENDMODE_BLEND);return result;
 }
 static void draw_platter_base(int i){float cx,cy,size;platter_layout(i,&cx,&cy,&size);float sx=HANDHELD_ACTIVE?handheld_scale_x:1,sy=HANDHELD_ACTIVE?handheld_scale_y:1;int diameter=(int)lrintf(size*sx+18);SDL_Rect dst={(int)lrintf(cx*sx)-diameter/2,(int)lrintf(cy*sy)-diameter/2,diameter,diameter};float old_x,old_y;SDL_RenderGetScale(renderer,&old_x,&old_y);if(HANDHELD_ACTIVE)SDL_RenderSetScale(renderer,1,1);SDL_RenderCopy(renderer,platter_base_texture,NULL,&dst);if(HANDHELD_ACTIVE)SDL_RenderSetScale(renderer,old_x,old_y);}
 static void color(int r,int g,int b,int a){SDL_SetRenderDrawColor(renderer,r,g,b,a);}
@@ -123,7 +141,7 @@ static SDL_Texture *make_cover_texture(const Track *track){
  if(SDL_MUSTLOCK(round))SDL_LockSurface(round);
  for(int y=0;y<side;y++)for(int x=0;x<side;x++){Uint32 *p=(Uint32*)((Uint8*)round->pixels+y*round->pitch)+x;Uint8 r,g,b,a;SDL_GetRGBA(*p,round->format,&r,&g,&b,&a);float d=sqrtf((x-63.5f)*(x-63.5f)+(y-63.5f)*(y-63.5f));float mask=clamp(64.0f-d,0,1);*p=SDL_MapRGBA(round->format,r,g,b,(Uint8)(a*mask));}
  if(SDL_MUSTLOCK(round))SDL_UnlockSurface(round);
- SDL_Texture *texture=SDL_CreateTextureFromSurface(renderer,round);SDL_FreeSurface(round);if(texture)SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);return texture;
+ SDL_Texture *texture=surface_texture(renderer,round);SDL_FreeSurface(round);if(texture)SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);return texture;
 }
 static void ensure_cover(int i){DeckUI *u=&decks[i];const Track *track=view[i].track;if(u->cover_owner==track)return;if(u->cover_texture)SDL_DestroyTexture(u->cover_texture);u->cover_texture=NULL;u->cover_owner=track;if(track&&track->cover)u->cover_texture=make_cover_texture(track);}
 static void draw_record_center(int i,float cx,float cy,float diameter,float angle){ensure_cover(i);if(decks[i].cover_texture){int size=(int)lrintf(diameter*.36f);SDL_Rect label={(int)lrintf(cx)-size/2,(int)lrintf(cy)-size/2,size,size};SDL_RenderCopyEx(renderer,decks[i].cover_texture,NULL,&label,angle,NULL,SDL_FLIP_NONE);}int r=(int)lrintf(diameter*.038f);if(r<3)r=3;if(r>8)r=8;for(int y=-r;y<=r;y++){int w=(int)sqrtf((float)(r*r-y*y));int shade=118+(r-abs(y))*9;color(32,38,38,255);SDL_RenderDrawLine(renderer,(int)cx-w-1,(int)cy+y+1,(int)cx+w+1,(int)cy+y+1);color(shade,shade+5,shade+7,255);SDL_RenderDrawLine(renderer,(int)cx-w,(int)cy+y,(int)cx+w,(int)cy+y);}color(222,231,228,255);SDL_RenderDrawLine(renderer,(int)cx-r/2,(int)cy-r/2,(int)cx+r/3,(int)cy-r/2);color(80,90,91,255);SDL_RenderDrawPoint(renderer,(int)cx+r/3,(int)cy+r/3);}
@@ -140,20 +158,22 @@ static SDL_Texture *glyphs(const char *s,SDL_Color c,int tiny,int *w,int *h){
  if(strlen(s)>=sizeof(shorter)){size_t n=sizeof(shorter)-1;while(n&&((unsigned char)s[n]&0xc0)==0x80)n--;memcpy(shorter,s,n);shorter[n]=0;s=shorter;}
  for(int i=0;i<WRITTEN;i++){if(written[i].t&&written[i].colour==colour&&written[i].tiny==tiny&&!strcmp(written[i].s,s)){written[i].used=++write_clock;*w=written[i].w;*h=written[i].h;return written[i].t;}if(written[i].used<written[old].used)old=i;}
  SDL_Surface *p=TTF_RenderUTF8_Blended(tiny?small:font,s,c);if(!p)return NULL;
- SDL_Texture *t=SDL_CreateTextureFromSurface(renderer,p);*w=p->w;*h=p->h;SDL_FreeSurface(p);if(!t)return NULL;
+ SDL_Texture *t=surface_texture(renderer,p);*w=p->w*TEXT_SCALE;*h=p->h*TEXT_SCALE;SDL_FreeSurface(p);if(!t)return NULL;
  if(written[old].t)SDL_DestroyTexture(written[old].t);
  snprintf(written[old].s,sizeof(written[old].s),"%s",s);written[old].colour=colour;written[old].tiny=tiny;written[old].w=*w;written[old].h=*h;written[old].t=t;written[old].used=++write_clock;return t;
 }
-static void text(const char *s,int x,int y,SDL_Color c,int tiny){int w,h;SDL_Texture *t=glyphs(s,c,tiny,&w,&h);if(!t)return;SDL_Rect b={x,y,w,h};SDL_RenderCopy(renderer,t,NULL,&b);}
+/* Sulla PSP un punto dello schermo ne vale due del disegno: su un numero dispari le lettere si rovinano. */
+static SDL_Rect crisp(SDL_Rect r){if(TEXT_SCALE==2){r.x&=~1;r.y&=~1;r.w&=~1;r.h&=~1;}return r;}
+static void text(const char *s,int x,int y,SDL_Color c,int tiny){int w,h;SDL_Texture *t=glyphs(s,c,tiny,&w,&h);if(!t)return;SDL_Rect b=crisp((SDL_Rect){x,y,w,h});SDL_RenderCopy(renderer,t,NULL,&b);}
 static void clipped(const char *s,int x,int y,int w,int h,SDL_Color c,int tiny){SDL_Rect b={x,y,w,h};SDL_RenderSetClipRect(renderer,&b);text(s,x,y,c,tiny);SDL_RenderSetClipRect(renderer,NULL);}
 /* Scritta centrata nel riquadro: se non ci sta si rimpicciolisce, non si taglia. */
 static void label(const char *s,SDL_Rect r,SDL_Color c,int tiny){
  if(!s||!*s)return;
  int tw,th;SDL_Texture *t=glyphs(s,c,tiny,&tw,&th);if(!t)return;
- float k=fminf(1,fminf((float)r.w/tw,(float)(r.h+4)/th));int w=(int)(tw*k),h=(int)(th*k);SDL_Rect b={r.x+(r.w-w)/2,r.y+(r.h-h)/2,w,h};SDL_RenderCopy(renderer,t,NULL,&b);
+ float k=fminf(1,fminf((float)(r.w+(TEXT_SCALE==2?6:0))/tw,(float)(r.h+4)/th));int w=(int)(tw*k),h=(int)(th*k);SDL_Rect b=crisp((SDL_Rect){r.x+(r.w-w)/2,r.y+(r.h-h)/2,w,h});SDL_RenderCopy(renderer,t,NULL,&b);
 }
 /* Come label, ma appoggiata a sinistra. */
-static void label_left(const char *s,SDL_Rect r){int w,h;SDL_Texture *t=glyphs(s,white,1,&w,&h);if(!t)return;if(w<r.w)r.w=w;r.h=h;SDL_RenderCopy(renderer,t,NULL,&r);}
+static void label_left(const char *s,SDL_Rect r){int w,h;SDL_Texture *t=glyphs(s,white,1,&w,&h);if(!t)return;if(w<r.w)r.w=w;r.h=h;r=crisp(r);SDL_RenderCopy(renderer,t,NULL,&r);}
 static int inside(SDL_Rect r,int x,int y){return x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;}
 /* Casella numero i di una fila di n, tutte uguali, con 4 punti di spazio. */
 static SDL_Rect cell(SDL_Rect row,int n,int i){int w=(row.w-4*(n-1))/n,used=w*n+4*(n-1);return (SDL_Rect){row.x+(row.w-used)/2+i*(w+4),row.y,w,row.h};}
@@ -248,6 +268,7 @@ static void load(int i,const char *path){DeckUI *u=&decks[i];if(u->job||u->chang
  LoadJob *j=calloc(1,sizeof(*j));if(!j){message("Memoria insufficiente");automix_loading[i]=0;return;}j->autoplay=!automix_loading[i]&&!view[1-i].playing;automix_loading[i]=0;full_path(path,j->path,sizeof(j->path));j->thread=SDL_CreateThread(decode_job,"decodifica",j);if(!j->thread){free(j);message("Impossibile avviare il decoder");return;}u->job=j;message("Caricamento e analisi del brano...");}
 static void choose_file(void){
 #if defined(__linux__) && !defined(__vita__) && !defined(__PSP__)
+ if(KEYS_ONLY){browser_open();return;}
  if(picker_deck>=0)return;
  char error[256];if(picker_open(error,sizeof(error)))picker_deck=active;else{message(error);browser_open();}
 #else
@@ -570,11 +591,12 @@ static void draw_vita_deck(int i,SDL_Texture *disc,float dt){
  if(v->track&&v->track->bpm>0)snprintf(s,sizeof(s),"BPM %.1f",v->track->bpm*v->pitch);else snprintf(s,sizeof(s),"BPM --");text(s,wave.x+(expanded?186:200),wave.y-22,green,1);
  waveform(v,wave.x,wave.y,wave.w,wave.h,0);
  slider(v_pitch_x(i),v_pitch_y(),v_pitch_h(),clamp((v->pitch-.8f)/.4f,0,1),NULL);snprintf(s,sizeof(s),"%+.1f%%",(v->pitch-1)*100);label(s,v_percent(i),v->pitch==1?white:green,1);
- char loop_text[24];const char *names[5]={"CUE","STOP",v->playing?"PAUSE":"PLAY","SYNC",loop_name(i,loop_text,sizeof(loop_text))};for(int b=0;b<5;b++)box_button(names[b],cell(v_transport(i),5,b),b==0?v->cue>0:b==2?v->playing:b==4?v->loop:0,1);
+ char loop_text[24];const char *names[5]={"CUE","STOP",v->playing?"PAUSE":"PLAY","SYNC",loop_name(i,loop_text,sizeof(loop_text))};if(KEYS_ONLY&&!strncmp(loop_text,"LOOP ",5)){memmove(loop_text+3,loop_text+5,strlen(loop_text+5)+1);memcpy(loop_text,"LP ",3);}for(int b=0;b<5;b++)box_button(names[b],cell(v_transport(i),5,b),b==0?v->cue>0:b==2?v->playing:b==4?v->loop:0,1);
  if(expanded){static const char *modes[4]={"HOT CUE","FX","JUMP","SAMPLE"};for(int m=0;m<4;m++)box_button(modes[m],cell(v_modes(i),4,m),v->pad_mode==m,1);for(int k=0;k<8;k++){char name[24];int on=pad_state(i,k,name,sizeof(name));const int *c=pad_colors[k%4];tinted_button(name,cell(v_pads(i,k/4),4,k%4),on,c[0],c[1],c[2],1);}}
 }
 static void vita_row(int y,const char *name,float value,const char *shown){value=clamp(value,0,1);text(name,344,y,white,1);fill(V_BAR_X,y+8,V_BAR_W,6,8,14,15);fill(V_BAR_X,y+8,(int)(V_BAR_W*value),6,61,171,119);fill(V_BAR_X-3+(int)(V_BAR_W*value),y+2,6,18,208,224,207);label(shown,(SDL_Rect){V_BAR_X+V_BAR_W+6,y,48,22},white,1);}
 static void frame_panel(int x,int y,int w,int h,int r,int g,int b){fill(x,y,w,h,r,g,b);color(54,74,68,255);SDL_Rect f={x,y,w,h};SDL_RenderDrawRect(renderer,&f);}
+static void focus_draw(void);
 static void render_vita(SDL_Texture **discs,float dt){
  /* Il disegno e' sempre 960x544: sulla PSP viene rimpicciolito a tutto schermo. */
  int out_w=960,out_h=544;SDL_GetRendererOutputSize(renderer,&out_w,&out_h);SDL_RenderSetViewport(renderer,NULL);SDL_RenderSetScale(renderer,out_w/960.f,out_h/544.f);color(7,11,13,255);SDL_RenderClear(renderer);
@@ -582,24 +604,25 @@ static void render_vita(SDL_Texture **discs,float dt){
  waveform(&view[0],8,7,468,28,1);waveform(&view[1],484,7,468,28,1);
  draw_vita_deck(0,discs[0],dt);draw_vita_deck(1,discs[1],dt);
  char s[96];View *v=&view[active];if(v->track&&v->track->bpm>0)snprintf(s,sizeof(s),"DECK %c   %.1f BPM   TAP",active?'B':'A',v->track->bpm*v->pitch);else snprintf(s,sizeof(s),"DECK %c   TAP BPM",active?'B':'A');label(s,v_center(41,24),green,1);
- static const char *top[]={"REC","AUTO","CUE A","CUE B"},*tabs[]={"LIVE","FX","MIX","GRID","CUFFIA"};int on[]={recording.file!=NULL,automix,audio.split_cue&&audio.cue_deck==0,audio.split_cue&&audio.cue_deck==1};
+ const char *top[]={"REC","AUTO","CUE A","CUE B"},*tabs[]={"LIVE","FX","MIX","GRID",KEYS_ONLY?"CUF":"CUFFIA"};int on[]={recording.file!=NULL,automix,audio.split_cue&&audio.cue_deck==0,audio.split_cue&&audio.cue_deck==1};
  for(int k=0;k<4;k++){box_button(top[k],cell(v_center(68,30),4,k),on[k],1);}
  for(int k=0;k<5;k++)box_button(tabs[k],cell(v_center(102,30),5,k),panel_mode==k,1);
  fill(338,136,284,98,13,19,20);
  if(panel_mode==0){char name[24];box_button("/2",cell(v_live(0),3,0),0,1);box_button(loop_name(active,name,sizeof(name)),cell(v_live(0),3,1),v->loop,1);box_button("x2",cell(v_live(0),3,2),0,1);
-  static const char *quick[]={"BASSI A","ECHO A","ECHO B","BASSI B"};int lit[]={!view[0].kill,view[0].echo,view[1].echo,!view[1].kill};for(int k=0;k<4;k++)box_button(quick[k],cell(v_live(1),4,k),lit[k],1);for(int k=0;k<2;k++)filter_bar(cell(v_live(2),2,k),view[k].sweep,k);}
+  const char *quick[]={KEYS_ONLY?"BAS A":"BASSI A",KEYS_ONLY?"ECO A":"ECHO A",KEYS_ONLY?"ECO B":"ECHO B",KEYS_ONLY?"BAS B":"BASSI B"};int lit[]={!view[0].kill,view[0].echo,view[1].echo,!view[1].kill};for(int k=0;k<4;k++)box_button(quick[k],cell(v_live(1),4,k),lit[k],1);for(int k=0;k<2;k++)filter_bar(cell(v_live(2),2,k),view[k].sweep,k);}
  else if(panel_mode==1){for(int k=0;k<2;k++)box_button(k?"DECK B":"DECK A",cell(v_center(139,24),2,k),active==k,1);snprintf(s,sizeof(s),"%.0f%%",v->feedback*100);vita_row(165,"FEEDB.",v->feedback/.8f,s);snprintf(s,sizeof(s),"%.0fms",v->delay_seconds*1000);vita_row(187,"TEMPO",(v->delay_seconds-.04f)/.91f,s);snprintf(s,sizeof(s),"%+.0f%%",v->filter*100);vita_row(209,"TAGLIO",(v->filter+1)/2,s);}
  else if(panel_mode==2){snprintf(s,sizeof(s),"%.1f",v->gain);vita_row(140,"GAIN",v->gain/2,s);snprintf(s,sizeof(s),"%.0f%%",v->wet*100);vita_row(171,"WET",v->wet,s);snprintf(s,sizeof(s),"%.0f%%",mix_master*100);vita_row(202,"MASTER",mix_master,s);}
  else if(panel_mode==3){static const char *tools[]={"BPM -","BPM +","GRID -","GRID +"};for(int k=0;k<4;k++)box_button(tools[k],cell(v_center(140,43),4,k),0,1);for(int k=0;k<2;k++)box_button(k?"KEY LOCK B":"KEY LOCK A",cell(v_center(186,43),2,k),view[k].keylock,1);}
  else{snprintf(s,sizeof(s),"%.0f%%",audio.cue_volume*100);vita_row(148,"CUFFIA",audio.cue_volume,s);snprintf(s,sizeof(s),"%.0f%%",audio.cue_mix*100);vita_row(190,"MASTER",audio.cue_mix,s);}
- static const char *names[2][5]={{"VOL A","LOW A","MID A","HIGH A","VOL B"},{"VOL A","LOW B","MID B","HIGH B","VOL B"}};float values[5]={view[0].volume,v->eq[0]/2,v->eq[1]/2,v->eq[2]/2,view[1].volume};
- for(int k=0;k<5;k++)slider(v_fader_x[k],V_EQ_Y,V_EQ_H,values[k],names[active][k]);
+ static const char *names[2][5]={{"VOL A","LOW A","MID A","HIGH A","VOL B"},{"VOL A","LOW B","MID B","HIGH B","VOL B"}},*shorts[2]={"HI A","HI B"};float values[5]={view[0].volume,v->eq[0]/2,v->eq[1]/2,v->eq[2]/2,view[1].volume};
+ for(int k=0;k<5;k++)slider(v_fader_x[k],V_EQ_Y,V_EQ_H,values[k],KEYS_ONLY&&k==3?shorts[active]:names[active][k]);
  meter(388,V_EQ_Y,V_EQ_H,view[0].peak);meter(567,V_EQ_Y,V_EQ_H,view[1].peak);
  horizontal_fader(V_CROSS_X0,V_CROSS_X1,V_CROSS_Y,mix_cross,NULL);label("A",(SDL_Rect){336,V_CROSS_Y-13,20,26},mix_cross<.5f?green:white,0);label("B",(SDL_Rect){604,V_CROSS_Y-13,20,26},mix_cross>.5f?green:white,0);label("CROSSFADER",(SDL_Rect){400,416,160,18},white,1);
  box_button(expanded?"CHIUDI PAD":"APRI PAD",v_bottom(0),expanded,0);snprintf(s,sizeof(s),"CAMBIA DECK: %c",active?'B':'A');box_button(s,v_bottom(1),0,0);box_button("SCEGLI BRANO",v_bottom(2),browsing,0);
- label(status_time>0?status:"CROCE play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano",(SDL_Rect){12,488,936,24},green,1);label("L deck A   R deck B   START apre i pad   SELECT aiuto   SELECT + tasto: altri comandi",(SDL_Rect){12,512,936,24},white,1);
+ label(status_time>0?status:KEYS_ONLY?"START play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano":"CROCE play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano",(SDL_Rect){12,488,936,24},green,1);label(KEYS_ONLY?"FRECCE scegli   X premi   L+frecce filtro/pitch   R+frecce cross/volume   SELECT aiuto":"L deck A   R deck B   START apre i pad   SELECT aiuto   SELECT + tasto: altri comandi",(SDL_Rect){12,512,936,24},white,1);
+ focus_draw();
  if(browsing){fill(83,48,794,444,7,13,16);color(68,226,157,255);SDL_Rect box={83,48,794,444};SDL_RenderDrawRect(renderer,&box);text(active?"SCEGLI IL BRANO - DECK B":"SCEGLI IL BRANO - DECK A",103,59,green,0);char location[1100];snprintf(location,sizeof(location),"%s",browser_root?"MEMORIE DISPONIBILI":browser_path);clipped(location,103,87,750,24,white,1);int first=browser_selection>8?browser_selection-8:0;for(int j=first;j<browser_count&&j<first+10;j++){int row=j-first,y=116+row*32;if(j==browser_selection)fill(99,y,762,30,32,72,63);clipped(browser_entries[j].name,108,y+2,744,28,white,0);}label("CROCE apre o carica   QUADRATO mette in coda   CERCHIO indietro",(SDL_Rect){99,446,762,34},white,1);}
- if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text("VITA DJ - COMANDI",98,62,green,0);static const char *lines[]={"CROCE play/pausa   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","L deck A   R deck B   START apre e chiude i pad","Croce direzionale: su/giu pitch, sinistra/destra salto di 4 battute","CUE: da fermo fissa il punto, mentre suona ci torna","SELECT + QUADRATO bassi, TRIANGOLO eco, CROCE loop, sx/dx lunghezza loop","SELECT + tocco su un pad: cancella il cue o il campione","Scratch: gira il disco col dito, o usa le due levette","LIVE: loop, bassi, uscita con eco e filtro dei due deck","GRID: corregge tempo e battute. KEY LOCK blocca la tonalita'","Tocca la percentuale sotto il pitch per riportarlo a zero","CUE A / CUE B, o SELECT + L/R: master a sinistra, cuffia a destra","Controller PS4: L2/R2 filtro del deck, con SHARE crossfader","Per casse e cuffie separate serve uno sdoppiatore stereo","I mix registrati vanno in data/vitadj/recordings"};for(int k=0;k<14;k++)label_left(lines[k],(SDL_Rect){100,94+k*28,770,24});}
+ if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text("VITA DJ - COMANDI",98,62,green,0);static const char *lines[]={"CROCE play/pausa   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","L deck A   R deck B   START apre e chiude i pad","Croce direzionale: su/giu pitch, sinistra/destra salto di 4 battute","CUE: da fermo fissa il punto, mentre suona ci torna","SELECT + QUADRATO bassi, TRIANGOLO eco, CROCE loop, sx/dx lunghezza loop","SELECT + tocco su un pad: cancella il cue o il campione","Scratch: gira il disco col dito, o usa le due levette","LIVE: loop, bassi, uscita con eco e filtro dei due deck","GRID: corregge tempo e battute. KEY LOCK blocca la tonalita'","Tocca la percentuale sotto il pitch per riportarlo a zero","CUE A / CUE B, o SELECT + L/R: master a sinistra, cuffia a destra","Controller PS4: L2/R2 filtro del deck, con SHARE crossfader","Per casse e cuffie separate serve uno sdoppiatore stereo","I mix registrati vanno in data/vitadj/recordings"};static const char *psp[]={"FRECCE: scegli il comando   X: premi","Fader e filtri: tieni X e muovi con le frecce","START play/pausa   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","L: deck A   R: deck B","R + sinistra/destra: crossfader   R + su/giu: volume","L + sinistra/destra: filtro   L + su/giu: pitch","SELECT + QUADRATO bassi, TRIANGOLO eco, X loop, sx/dx lunghezza","SELECT + su/giu: salto di 4 battute   SELECT + START: apre i pad","SELECT + X su un pad: cancella il cue o il campione","SELECT + L/R: cuffia su A o B","Levetta: scratch del deck attivo","Solo MP3, nella cartella MUSIC della memory stick"};if(KEYS_ONLY)for(int k=0;k<12;k++)label_left(psp[k],(SDL_Rect){100,98+k*32,770,28});else for(int k=0;k<14;k++)label_left(lines[k],(SDL_Rect){100,94+k*28,770,24});}
  SDL_RenderPresent(renderer);
 }
 static void drag_control_vita(int kind,int x,int y){
@@ -667,6 +690,101 @@ static void render(SDL_Texture **discs,float dt){
  if(help){fill(100,112,824,545,9,18,23);text("VITA DJ - COMANDI PC",122,129,green,0);const char *lines[]={"L / clic sul titolo: scegli il brano. B: elenco music/. V: cuffia.","TAB: cambia deck. Spazio: play/pausa. S: stop e torna a zero.","C / CUE: da fermo fissa il punto, mentre suona ci torna. SHIFT+C: fissa.","1-8: pad. SHIFT+pad: cancella cue/campione; in PAD FX azzera effetti.","M / intestazioni colorate: Hot Cue, Pad FX, Beat Jump, Sampler.","O: loop a tempo, , e . lo dimezzano e raddoppiano. Frecce: salto 4 beat.","Y / SYNC: tempo/fase. T: tap tempo. Ctrl+frecce: correggi beatgrid.","SU/GIU: pitch +/-1%. Trascina pitch, volumi, EQ e crossfader.","Waveform: cerca nel brano. Trascina i piatti (mouse/touch): SCRATCH.","Levette analogiche: SX controlla A, DX controlla B; centro = rilascio.","FX indipendenti A/B: delay, filtri, drive, crush, tremolo, flanger, reverb.","R: registra WAV. A: automix a frase. P: config. F: schermo intero.","CUE A/B: master mono a sinistra, deck in cuffia mono a destra.","K: bassi via. E: uscita con eco. N: tonalita' bloccata. Filtro: scheda LIVE.","La registrazione salva il master stereo, senza includere il cue.","Controller: L2/R2 filtro del deck attivo, con SELECT/SHARE crossfader."};for(int i=0;i<16;i++)text(lines[i],122,173+i*29,white,1);}
  SDL_RenderPresent(renderer);
 }
+/* ---- PSP: non c'e' il touch. Un comando e' sempre evidenziato: le frecce passano al vicino, X lo preme.
+   Su fader e filtri si tiene X e si muovono con le frecce. L e R tenuti danno accesso diretto
+   a filtro, pitch, crossfader e volume senza spostare la selezione. ---- */
+typedef struct {SDL_Rect r;int kind;} Spot; /* kind: lo stesso numero di drag_control_vita, -1 per un tasto */
+enum {KEY_X=1,KEY_L=2,KEY_R=4};
+static int focus_x=167,focus_y=400,keys_held,keys_used,arrow_x,arrow_y,arrow_stop;static float arrow_time;
+static int spots(Spot *s){
+ int n=0;
+#define SPOT(rect,k) (s[n].r=(rect),s[n++].kind=(k))
+ for(int i=0;i<2;i++){
+  SPOT(v_title(i),-1);SPOT(((SDL_Rect){v_pitch_x(i)-20,v_pitch_y()-8,40,v_pitch_h()+16}),2+i);
+  for(int k=0;k<5;k++)SPOT(cell(v_transport(i),5,k),-1);
+  if(expanded){for(int k=0;k<4;k++)SPOT(cell(v_modes(i),4,k),-1);for(int k=0;k<8;k++)SPOT(cell(v_pads(i,k/4),4,k%4),-1);}
+ }
+ SPOT(v_center(41,24),-1);for(int k=0;k<4;k++)SPOT(cell(v_center(68,30),4,k),-1);for(int k=0;k<5;k++)SPOT(cell(v_center(102,30),5,k),-1);
+ if(panel_mode==0){for(int k=0;k<3;k++)SPOT(cell(v_live(0),3,k),-1);for(int k=0;k<4;k++)SPOT(cell(v_live(1),4,k),-1);for(int k=0;k<2;k++)SPOT(cell(v_live(2),2,k),40+k);}
+ else if(panel_mode==1){for(int k=0;k<2;k++)SPOT(cell(v_center(139,24),2,k),-1);for(int k=0;k<3;k++)SPOT(v_center(165+k*22,21),16+k);}
+ else if(panel_mode==2){static const int kinds[3]={19,21,22};for(int k=0;k<3;k++)SPOT(v_center(140+k*31,26),kinds[k]);}
+ else if(panel_mode==3){for(int k=0;k<4;k++)SPOT(cell(v_center(140,43),4,k),-1);for(int k=0;k<2;k++)SPOT(cell(v_center(186,43),2,k),-1);}
+ else for(int k=0;k<2;k++)SPOT(v_center(146+k*42,30),23+k);
+ static const int fader[5]={4,6,7,8,5};for(int k=0;k<5;k++)SPOT(((SDL_Rect){v_fader_x[k]-22,V_EQ_Y-8,44,V_EQ_H+16}),fader[k]);
+ SPOT(((SDL_Rect){V_CROSS_X0-10,V_CROSS_Y-24,V_CROSS_X1-V_CROSS_X0+20,48}),0);for(int k=0;k<3;k++)SPOT(v_bottom(k),-1);
+#undef SPOT
+ return n;
+}
+/* Il comando evidenziato e' quello piu' vicino al punto scelto: resta valido anche se la scheda cambia. */
+static Spot focused(void){
+ Spot s[80];int n=spots(s),best=0;long top=1L<<30;
+ for(int i=0;i<n;i++){SDL_Rect r=s[i].r;long dx=focus_x<r.x?r.x-focus_x:focus_x>r.x+r.w?focus_x-r.x-r.w:0,dy=focus_y<r.y?r.y-focus_y:focus_y>r.y+r.h?focus_y-r.y-r.h:0,d=dx*dx+dy*dy;if(d<top){top=d;best=i;}}
+ return s[best];
+}
+static void focus_move(int dx,int dy){
+ Spot s[80],from=focused();int n=spots(s),best=-1;float top=1e9f;SDL_Rect a=from.r;
+ for(int i=0;i<n;i++){SDL_Rect b=s[i].r;
+  int ahead=dx>0?b.x-(a.x+a.w):dx<0?a.x-(b.x+b.w):dy>0?b.y-(a.y+a.h):a.y-(b.y+b.h);if(ahead<-4)continue;
+  int ca=dx?a.y+a.h/2:a.x+a.w/2,lo=dx?b.y:b.x,hi=lo+(dx?b.h:b.w),aside=ca<lo?lo-ca:ca>hi?ca-hi:0,centre=abs(ca-(lo+hi)/2);
+  float score=ahead+aside*2.5f+centre*.05f;if(score<top){top=score;best=i;}}
+ if(best>=0){focus_x=s[best].r.x+s[best].r.w/2;focus_y=s[best].r.y+s[best].r.h/2;}
+}
+/* Muove un comando graduale; si ferma sul valore di riposo, cosi' il filtro torna al centro senza mirare. */
+static void nudge(int kind,float amount){
+ float *v=NULL,lo=0,hi=1,rest=-9,fine=1;AudioDeck *d=&audio.deck[active];
+ audio_lock(&audio);
+ switch(kind){case 0:v=&audio.cross;rest=.5f;stop_automix_by_hand();break;
+ case 2:case 3:v=&audio.deck[kind-2].pitch;lo=.8f;hi=1.2f;rest=1;fine=.15f;break;case 4:case 5:v=&audio.deck[kind-4].volume;break;
+ case 6:case 7:case 8:v=&d->eq[kind-6];hi=2;rest=1;break;case 16:v=&d->feedback;hi=.8f;break;case 17:v=&d->delay_seconds;lo=.04f;hi=.95f;break;
+ case 18:v=&d->filter;lo=-1;rest=0;break;case 19:v=&d->gain;hi=2;rest=1;break;case 21:v=&d->wet;break;case 22:v=&audio.master;break;case 23:v=&audio.cue_volume;break;case 24:v=&audio.cue_mix;break;
+ case 40:case 41:v=&audio.deck[kind-40].sweep;lo=-1;rest=0;break;default:break;}
+ if(v&&!arrow_stop){float old=*v,now=clamp(old+amount*fine*(hi-lo),lo,hi);if((old<rest-1e-4f&&now>=rest)||(old>rest+1e-4f&&now<=rest)){now=rest;arrow_stop=1;}*v=now;}
+ audio_unlock(&audio);
+}
+static void arrow_step(float amount,int first){
+ int dir=arrow_x?arrow_x:-arrow_y;
+ if(keys_held&KEY_X){nudge(focused().kind,dir*amount);}
+ else if(keys_held&KEY_R){keys_used|=KEY_R;nudge(arrow_x?0:4+active,dir*amount);}
+ else if(keys_held&KEY_L){keys_used|=KEY_L;nudge(arrow_x?40+active:2+active,dir*amount);}
+ else if(first)focus_move(arrow_x,arrow_y);
+}
+static void keys_update(float dt){
+ if(!KEYS_ONLY||(!arrow_x&&!arrow_y))return;
+ if(browsing||help||config){arrow_x=arrow_y=0;return;}
+ arrow_time+=dt;if(arrow_time<.3f)return;
+ if(keys_held)arrow_step(dt*.7f,0);else if(arrow_time>.4f){arrow_time-=.1f;focus_move(arrow_x,arrow_y);}
+}
+static void keys_reset(void){keys_held=keys_used=arrow_x=arrow_y=0;}
+/* Ritorna 1 se il tasto e' stato usato qui. */
+static int keys_event(int b,int down){
+ if(!KEYS_ONLY)return 0;
+ int dx=b==SDL_CONTROLLER_BUTTON_DPAD_RIGHT?1:b==SDL_CONTROLLER_BUTTON_DPAD_LEFT?-1:0,dy=b==SDL_CONTROLLER_BUTTON_DPAD_DOWN?1:b==SDL_CONTROLLER_BUTTON_DPAD_UP?-1:0;
+ int key=b==SDL_CONTROLLER_BUTTON_A?KEY_X:b==SDL_CONTROLLER_BUTTON_LEFTSHOULDER?KEY_L:b==SDL_CONTROLLER_BUTTON_RIGHTSHOULDER?KEY_R:0;
+ if(!down){
+  if(dx||dy){if(dx==arrow_x&&dy==arrow_y)arrow_x=arrow_y=0;return 1;}
+  if(key&&(keys_held&key)){keys_held&=~key;if(key!=KEY_X&&!(keys_used&key)&&!browsing)active=key==KEY_R;keys_used&=~key;return 1;}
+  return 0;}
+ if(browsing||help||config)return 0;
+ if(select_held){
+  if(key==KEY_X&&expanded){SDL_Rect r=focused().r;for(int i=0;i<2;i++)for(int k=0;k<8;k++){SDL_Rect q=cell(v_pads(i,k/4),4,k%4);if(q.x==r.x&&q.y==r.y){active=i;pad(k,1);select_used=1;return 1;}}}
+  if(dy){jump(-4*dy);select_used=1;return 1;}
+  if(b==SDL_CONTROLLER_BUTTON_START){expanded=!expanded;select_used=1;return 1;}
+  return 0;}
+ if(dx||dy){arrow_x=dx;arrow_y=dy;arrow_time=0;arrow_stop=0;arrow_step(.02f,1);return 1;}
+ if(key==KEY_X){Spot s=focused();if(s.kind>=0){keys_held|=KEY_X;if(s.kind==4||s.kind==5)active=s.kind-4;else if(s.kind==2||s.kind==3)active=s.kind-2;}else{click_vita(s.r.x+s.r.w/2,s.r.y+s.r.h/2,0);drag=-1;}return 1;}
+ if(key){keys_held|=key;keys_used&=~key;return 1;}
+ if(b==SDL_CONTROLLER_BUTTON_START){toggle();return 1;}
+ return 0;
+}
+/* Una levetta sola: comanda il piatto del deck attivo. */
+static void keys_stick(int axis,Sint16 value){
+ static int deck;if(deck!=active&&!stick_scratching[deck]){stick_axes[active][0]=stick_axes[deck][0];stick_axes[active][1]=stick_axes[deck][1];stick_axes[deck][0]=stick_axes[deck][1]=0;deck=active;}
+ controller_stick_axis(deck,axis,value);
+}
+static void focus_draw(void){
+ if(!KEYS_ONLY||browsing||help||config)return;
+ Spot s=focused();int hot=keys_held&KEY_X;for(int k=1;k<=4;k++){color(255,hot?120:214,hot?40:64,255);SDL_Rect r={s.r.x-k,s.r.y-k,s.r.w+2*k,s.r.h+2*k};SDL_RenderDrawRect(renderer,&r);}
+}
 /* SELECT tenuto premuto: i comandi da mixaggio senza toccare lo schermo. */
 static int select_button(int b){
  switch(b){case SDL_CONTROLLER_BUTTON_A:loop_toggle();return 1;case SDL_CONTROLLER_BUTTON_X:kill_toggle(active);return 1;case SDL_CONTROLLER_BUTTON_Y:echo_exit(active);return 1;
@@ -691,6 +809,7 @@ static void controller_trigger(int side,Sint16 value){
  audio_unlock(&audio);
 }
 static void controller_update(float dt){
+ keys_update(dt);
  static int lit=-1;static SDL_GameController *lit_on;
  if(trigger_cross&&select_held){select_used=1;audio_lock(&audio);audio.cross=clamp(audio.cross+(trigger_level[1]-trigger_level[0])*dt*2,0,1);stop_automix_by_hand();audio_unlock(&audio);}
  /* La luce dice quale deck comandano i tasti: verde A, arancio B. */
@@ -701,9 +820,11 @@ static void controller_event(const SDL_Event *e){
  if(e->type==SDL_CONTROLLERDEVICEREMOVED){
   if(controller&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))==e->cdevice.which){
    /* Se si scarica a meta' serata non deve restare niente di premuto. */
-   SDL_GameControllerClose(controller);controller=NULL;select_held=0;for(int i=0;i<2;i++)for(int k=0;k<2;k++)controller_stick_axis(i,k,0);
+   SDL_GameControllerClose(controller);controller=NULL;select_held=0;keys_reset();for(int i=0;i<2;i++)for(int k=0;k<2;k++)controller_stick_axis(i,k,0);
    trigger_level[0]=trigger_level[1]=0;trigger_cross=0;if(trigger_deck>=0){audio_lock(&audio);audio.deck[trigger_deck].sweep=trigger_base;audio_unlock(&audio);trigger_deck=-1;}message("Controller scollegato");}
   return;}
+ if((e->type==SDL_CONTROLLERBUTTONDOWN||e->type==SDL_CONTROLLERBUTTONUP)&&keys_event(e->cbutton.button,e->type==SDL_CONTROLLERBUTTONDOWN))return;
+ if(KEYS_ONLY&&e->type==SDL_CONTROLLERAXISMOTION&&e->caxis.axis<=SDL_CONTROLLER_AXIS_LEFTY){keys_stick(e->caxis.axis,e->caxis.value);return;}
  if(e->type==SDL_CONTROLLERAXISMOTION){if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)controller_stick_axis(0,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)controller_stick_axis(0,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTX)controller_stick_axis(1,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTY)controller_stick_axis(1,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERLEFT||e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT)controller_trigger(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT,e->caxis.value);}
  else if(e->type==SDL_CONTROLLERBUTTONDOWN){if(select_held&&!browsing&&select_button(e->cbutton.button))select_used=1;else switch(e->cbutton.button){case SDL_CONTROLLER_BUTTON_A:action(browsing?SDLK_RETURN:SDLK_SPACE,0);break;case SDL_CONTROLLER_BUTTON_B:/* Mai chiudere il programma con un tasto che si preme per sbaglio. */if(browsing)action(browser_root?SDLK_ESCAPE:SDLK_LEFT,0);else if(help||config)help=config=0;else cue(select_held);select_used=1;break;case SDL_CONTROLLER_BUTTON_X:action(browsing?SDLK_q:SDLK_y,0);break;case SDL_CONTROLLER_BUTTON_Y:action(SDLK_l,0);break;case SDL_CONTROLLER_BUTTON_START:action(SDLK_x,0);break;case SDL_CONTROLLER_BUTTON_DPAD_UP:action(SDLK_UP,0);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:action(SDLK_DOWN,0);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:action(SDLK_LEFT,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action(SDLK_RIGHT,0);break;case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(!browsing&&trigger_level[0]<.05f)active=0;break;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(!browsing&&trigger_level[1]<.05f)active=1;break;case SDL_CONTROLLER_BUTTON_BACK:select_held=1;select_used=0;break;default:break;}}
  else if(e->type==SDL_CONTROLLERBUTTONUP&&e->cbutton.button==SDL_CONTROLLER_BUTTON_BACK){if(!select_used&&!browsing)help=!help;select_held=0;}
@@ -723,6 +844,9 @@ int main(int argc,char **argv){
 #endif
 #if !HANDHELD_UI
  if(handheld_preview){width=handheld_preview==2?480:960;height=handheld_preview==2?272:544;}
+#endif
+#ifdef __PSP__
+ scePowerSetClockFrequency(333,333,166);/* di suo la PSP va a 222 */
 #endif
 #ifdef __vita__
  /* Velocita' piena: caricare un brano mentre l'altro suona non deve far saltare l'audio. */
@@ -751,11 +875,11 @@ int main(int argc,char **argv){
  SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
  char p[512];snprintf(p,sizeof(p),"%s/font.ttf",asset_root);
 #ifdef __PSP__
- font=TTF_OpenFont(p,22);small=TTF_OpenFont(p,17);
+ font=TTF_OpenFont(p,11);small=TTF_OpenFont(p,9);
 #elif defined(__vita__)
  font=TTF_OpenFont(p,22);small=TTF_OpenFont(p,16);
 #else
- font=TTF_OpenFont(p,handheld_preview?22:16);small=TTF_OpenFont(p,handheld_preview==2?17:handheld_preview?16:13);
+ font=TTF_OpenFont(p,handheld_preview==2?11:handheld_preview?22:16);small=TTF_OpenFont(p,handheld_preview==2?9:handheld_preview?16:13);
 #endif
  SDL_Texture *discs[2]={texture("disc0.bmp",1),texture("disc1.bmp",1)};platter_base_texture=make_platter_base();
  if(!font||!small||!discs[0]||!discs[1]||!platter_base_texture){fprintf(stderr,"Assets mancanti\n");return 1;}
