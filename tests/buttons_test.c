@@ -51,4 +51,23 @@ int main(void){SDL_Init(SDL_INIT_AUDIO);if(!audio_init(&audio,NULL))return 1;SDL
  zero();D(0).pad_mode=3;pad(0,1);vedi("campione cancellato",!audio.sample[0].pcm);pad(0,0);vedi("campione preso",audio.sample[0].pcm&&audio.sample[0].playing);pad(0,0);vedi("campione fermato",!audio.sample[0].playing);pad(0,0);vedi("campione riparte",audio.sample[0].playing);
  zero();pad(0,0);pad(0,1);vedi("cue cancellato",D(0).hot[0]<0);
  zero();loop_toggle();audio_scratch_begin(&D(0));audio_scratch_move(&D(0),1e6);audio_scratch_end(&D(0));vedi("lo scratch tiene il loop",D(0).loop&&D(0).position<D(0).loop_end);
+ /* ---- la vista PC: mouse e tastiera ---- */
+#define CLIC(r) do{SDL_Rect q_=(r);click(q_.x+q_.w/2,q_.y+q_.h/2,0);drag=-1;}while(0)
+ handheld_preview=0;
+ for(int i=0;i<2;i++){
+  for(int k=0;k<4;k++){zero();CLIC(cell(pc_tabs(),4,k));vedi("PC scheda",panel_mode==k);}
+  zero();active=i;panel_mode=0;CLIC(cell(pc_tool(0),3,1));vedi("PC LOOP",D(i).loop);double l=D(i).loop_end-D(i).loop_start;CLIC(cell(pc_tool(0),3,0));vedi("PC LOOP /2",fabs((D(i).loop_end-D(i).loop_start)*2-l)<1);CLIC(cell(pc_tool(0),3,2));vedi("PC LOOP x2",fabs(D(i).loop_end-D(i).loop_start-l)<1);
+  zero();panel_mode=0;CLIC(cell(pc_tool(1),2,i));vedi("PC BASSI",D(i).kill&&!D(1-i).kill);
+  zero();panel_mode=0;D(i).playing=1;CLIC(cell(pc_tool(2),2,i));vedi("PC ECHO",D(i).echo_out>0&&!D(i).playing);
+  zero();panel_mode=0;SDL_Rect f=cell(pc_tool(3),2,i);click(f.x+5,f.y+8,0);vedi("PC filtro giu'",D(i).sweep<-.9f&&D(1-i).sweep==0);drag_control(40+i,f.x+f.w-5,f.y+8);vedi("PC filtro su",D(i).sweep>.9f);drag_control(40+i,f.x+f.w/2,f.y+8);vedi("PC filtro centro",D(i).sweep==0);drag=-1;
+  for(int k=0;k<2;k++){zero();active=i;panel_mode=2;float bpm=D(i).track->bpm;double beat=D(i).track->beat;CLIC(cell(pc_tool(0),2,k));vedi("PC BPM",k?D(i).track->bpm>bpm:D(i).track->bpm<bpm);CLIC(cell(pc_tool(1),2,k));vedi("PC GRID",D(i).track->beat!=beat);}
+  zero();panel_mode=2;CLIC(cell(pc_tool(2),2,i));vedi("PC KEY LOCK",D(i).keylock&&!D(1-i).keylock);
+  for(int k=0;k<5;k++){zero();active=1-i;if(k==1||k==2)D(i).playing=k==1;double p0=D(i).position;CLIC(cell(pc_transport(i),5,k));vedi("PC trasporto",k==0?D(i).cue==p0:k==1?!D(i).playing:k==2?D(i).playing:k==3?active==i:D(i).loop);}
+  for(int q=0;q<8;q++){zero();CLIC(cell(pc_pads(i,q/4),4,q%4));vedi("PC pad",D(i).hot[q]>=0);zero();CLIC(cell(pc_effects(i,q/4),4,q%4));vedi("PC effetto",audio_fx_active(&D(i),q)&&!audio_fx_active(&D(1-i),q));}
+  for(int k=0;k<4;k++){zero();CLIC(cell(pc_modes(i),4,k));vedi("PC modo pad",D(i).pad_mode==k);}
+  /* tastiera */
+  zero();active=i;action(SDLK_o,0);vedi("tasto O",D(i).loop);l=D(i).loop_end-D(i).loop_start;action(SDLK_COMMA,0);vedi("tasto ,",D(i).loop_end-D(i).loop_start<l);action(SDLK_PERIOD,0);vedi("tasto .",fabs(D(i).loop_end-D(i).loop_start-l)<1);
+  action(SDLK_k,0);vedi("tasto K",D(i).kill);action(SDLK_n,0);vedi("tasto N",D(i).keylock);D(i).playing=1;action(SDLK_e,0);vedi("tasto E",D(i).echo_out>0);panel_mode=0;action(SDLK_v,0);vedi("tasto V",panel_mode==3);action(SDLK_v,0);vedi("tasto V ancora",panel_mode==0);
+ }
+ zero();panel_mode=3;click(pc_tool(1).x+pc_tool(1).w-8,246,0);vedi("PC volume cuffia",audio.cue_volume>.85f);drag=-1;click(pc_tool(2).x+6,278,0);vedi("PC cue/master",audio.cue_mix<.15f);drag=-1;
  printf("controlli provati: %d, non funzionano: %d\n",fatti,male);return male!=0;}
