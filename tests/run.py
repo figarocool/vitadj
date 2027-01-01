@@ -75,7 +75,9 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
         run([str(d/'dj-test'),str(music)],cwd=d,env={**env,'SDL_VIDEODRIVER':'dummy'})
     def psp():
         run(['cc','-D__PSP__','-std=gnu99','-Wall','-Wextra','-Isrc','tests/stream_test.c','src/audio.c','src/lang.c','src/record.c','-o',str(d/'stream-test'),*flags,'-lm'],cwd=root)
-        run([str(d/'stream-test'),str(d/'beat.mp3')],cwd=root,env=env)
+        # Un suono che cambia sempre: se la cache perde un pezzo, i campioni non tornano.
+        run(['ffmpeg','-v','error','-f','lavfi','-i',"aevalsrc='0.4*sin(2*PI*(200*t+9*t*t))|0.4*sin(2*PI*(300*t+7*t*t))':d=40:s=44100",'-q:a','4',str(d/'vario.mp3')])
+        run([str(d/'stream-test'),str(d/'vario.mp3')],cwd=root,env=env)
     def selettore():
         run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-Isrc','tests/picker_test.c','src/desktop.c','src/lang.c','-o',str(d/'picker-test'),*flags],cwd=root)
         zenity=d/'zenity'

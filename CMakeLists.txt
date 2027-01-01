@@ -38,9 +38,13 @@ if(VITA)
  vita_create_self(eboot.bin vitadj UNSAFE)
  vita_create_vpk(vitadj.vpk "VITADJ001" eboot.bin NAME "Vita DJ" VERSION "01.04"
  FILE assets/icon0.png sce_sys/icon0.png
+ FILE vita/pic0.png sce_sys/pic0.png
+ FILE vita/livearea/bg.png sce_sys/livearea/contents/bg.png
+ FILE vita/livearea/startup.png sce_sys/livearea/contents/startup.png
+ FILE vita/livearea/template.xml sce_sys/livearea/contents/template.xml
  FILE assets/panel.bmp assets/panel.bmp FILE assets/disc0.bmp assets/disc0.bmp
  FILE assets/disc1.bmp assets/disc1.bmp FILE assets/font.ttf assets/font.ttf
  FILE assets/font-license.txt assets/font-license.txt)
 elseif(PSP)
- create_pbp_file(TARGET vitadj TITLE "Vita DJ")
+ create_pbp_file(TARGET vitadj TITLE "Vita DJ" ICON_PATH ${CMAKE_SOURCE_DIR}/psp/icon0.png BACKGROUND_PATH ${CMAKE_SOURCE_DIR}/psp/pic1.png)
 endif()

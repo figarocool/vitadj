@@ -1,4 +1,9 @@
 #include "audio.h"
+/* Le prove su PC compilano la parte PSP, ma senza le chiamate alla console. */
+#if defined(__PSP__) && !defined(__linux__)
+#define PSP_CONSOLE
+#include <pspthreadman.h>
+#endif
 #include "lang.h"
 #ifdef __vita__
 #include <psp2/kernel/threadmgr.h>
@@ -45,12 +50,31 @@ static int mp3_open(mpg123_handle *m,const char *path){
 static float clamp(float x,float lo,float hi){return x<lo?lo:x>hi?hi:x;}
 #ifdef __PSP__
 static void stream_configure(mpg123_handle *m){mpg123_param(m,MPG123_FORCE_RATE,DJ_RATE,0);mpg123_param(m,MPG123_ADD_FLAGS,MPG123_FORCE_STEREO,0);mpg123_format_none(m);mpg123_format(m,DJ_RATE,MPG123_STEREO,MPG123_ENC_SIGNED_16);}
-static int stream_worker(void *data){Track *t=data;int err=0;mpg123_handle *m=mpg123_new(NULL,&err);if(!m)return 0;stream_configure(m);if(!mp3_open(m,t->path)){mpg123_delete(m);return 0;}unsigned char decoded[16384];while(!SDL_AtomicGet(&t->stream_stop)){SDL_LockMutex(t->stream_mutex);long long wanted=t->stream_request;int seek_needed=0;if(wanted<t->stream_start){t->stream_start=t->stream_end=wanted;seek_needed=1;}else if(wanted>=t->stream_end&&t->stream_end>t->stream_start){seek_needed=(wanted!=t->stream_end);t->stream_start=t->stream_end=wanted;}else if(t->stream_end==t->stream_start&&wanted!=t->stream_start){t->stream_start=t->stream_end=wanted;seek_needed=1;}if(seek_needed){SDL_UnlockMutex(t->stream_mutex);if(mpg123_seek(m,wanted,SEEK_SET)<0)SDL_Delay(4);continue;}
-  if(wanted>t->stream_start)t->stream_start=wanted;
-  if(t->stream_end-t->stream_start>=(long long)DJ_STREAM_FRAMES){SDL_UnlockMutex(t->stream_mutex);SDL_Delay(2);continue;}long long write_at=t->stream_end;size_t room=(size_t)(DJ_STREAM_FRAMES-(t->stream_end-t->stream_start));SDL_UnlockMutex(t->stream_mutex);
-  size_t bytes=0;int result=mpg123_read(m,decoded,sizeof(decoded),&bytes);size_t frames=bytes/4;if(frames>room)frames=room;SDL_LockMutex(t->stream_mutex);wanted=t->stream_request;if(t->stream_end==write_at&&wanted>=t->stream_start&&wanted<t->stream_end+(long long)frames){for(size_t i=0;i<frames;i++){size_t at=(size_t)((write_at+(long long)i)%DJ_STREAM_FRAMES);t->stream_pcm[at*2]=((int16_t*)decoded)[i*2];t->stream_pcm[at*2+1]=((int16_t*)decoded)[i*2+1];}t->stream_end+=(long long)frames;}
-  SDL_UnlockMutex(t->stream_mutex);if(result!=MPG123_OK&&result!=MPG123_NEW_FORMAT&&result!=MPG123_DONE)SDL_Delay(3);else if(!bytes&&result==MPG123_DONE)SDL_Delay(3);
- }mpg123_close(m);mpg123_delete(m);return 0;}
+/* Tiene piena la riserva di musica di un deck. Dietro al punto che suona ne restano alcuni secondi:
+   cosi' loop e scratch all'indietro non devono rileggere il file. */
+static int stream_worker(void *data){
+ Track *t=data;int err=0;mpg123_handle *m=mpg123_new(NULL,&err);if(!m)return 0;
+ stream_configure(m);if(!mp3_open(m,t->path)){mpg123_delete(m);return 0;}
+#ifdef PSP_CONSOLE
+ /* Prima la musica, poi lo schermo (32), per ultimo il caricamento: sulla PSP il numero piu' basso passa davanti. */
+ sceKernelChangeThreadPriority(sceKernelGetThreadId(),28);
+#endif
+ static const size_t CHUNK=4096;int16_t decoded[4096*2];int rewinding=0;/* sta rileggendo da prima del punto che suona */
+ while(!SDL_AtomicGet(&t->stream_stop)){
+  SDL_LockMutex(t->stream_mutex);long long wanted=t->stream_request,begin=-1;if(wanted<=t->stream_end)rewinding=0;
+  if(wanted<t->stream_start){rewinding=t->stream_start-wanted<DJ_RATE/2;begin=rewinding?SDL_max(0,wanted-DJ_RATE):wanted;}/* poco indietro: e' uno scratch, si riparte da un secondo prima */
+  else if(wanted>t->stream_end+(rewinding?DJ_RATE*2:DJ_RATE/2)){begin=wanted;rewinding=0;}
+  if(begin>=0){t->stream_start=t->stream_end=begin;SDL_UnlockMutex(t->stream_mutex);if(mpg123_seek(m,begin,SEEK_SET)<0)SDL_Delay(4);continue;}
+  if(wanted-DJ_STREAM_BEHIND>t->stream_start)t->stream_start=SDL_min(wanted-DJ_STREAM_BEHIND,t->stream_end);
+  long long write_at=t->stream_end,ahead=write_at-wanted;int full=write_at-t->stream_start+(long long)CHUNK>DJ_STREAM_FRAMES;SDL_UnlockMutex(t->stream_mutex);
+  /* Si decodifica solo quando c'e' posto per un blocco intero: buttarne via una parte farebbe saltare il brano. */
+  if(full){SDL_Delay(4);continue;}
+  size_t bytes=0;int result=mpg123_read(m,(unsigned char*)decoded,sizeof(decoded),&bytes);size_t frames=bytes/4,at=(size_t)(write_at%DJ_STREAM_FRAMES),first=SDL_min(frames,DJ_STREAM_FRAMES-at);
+  if(frames){SDL_LockMutex(t->stream_mutex);memcpy(t->stream_pcm+at*2,decoded,first*4);memcpy(t->stream_pcm,decoded+first*2,(frames-first)*4);t->stream_end+=(long long)frames;SDL_UnlockMutex(t->stream_mutex);}
+  if(result!=MPG123_OK&&result!=MPG123_NEW_FORMAT)SDL_Delay(4);else if(ahead>DJ_RATE)SDL_Delay(3);/* riserva tranquilla: lascia lavorare gli altri */
+ }
+ mpg123_close(m);mpg123_delete(m);return 0;
+}
 static int stream_prepare(Track *t){if(t->stream_thread)return 1;t->stream_pcm=calloc(DJ_STREAM_FRAMES*2,sizeof(int16_t));t->stream_mutex=SDL_CreateMutex();if(!t->stream_pcm||!t->stream_mutex)return 0;t->stream_start=t->stream_end=t->stream_request=0;SDL_AtomicSet(&t->stream_stop,0);t->stream_thread=SDL_CreateThread(stream_worker,"mp3-stream",t);return t->stream_thread!=NULL;}
 static inline float track_sample(const Track *t,size_t frame,int channel){long long f=(long long)frame;if(f<t->stream_start||f>=t->stream_end)return 0.f;size_t at=(size_t)(f%DJ_STREAM_FRAMES);return t->stream_pcm[at*2+(size_t)channel];}
 #else

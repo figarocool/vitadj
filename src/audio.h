@@ -13,7 +13,9 @@
 #define DJ_FX_REVERB 16
 /* PCM is immutable after decoding. All live controls are protected by the SDL audio lock. */
 #ifdef __PSP__
-#define DJ_STREAM_FRAMES (DJ_RATE*4)
+/* Riserva di musica sulla PSP: sei secondi per deck, di cui due e mezzo gia' suonati. */
+#define DJ_STREAM_FRAMES (DJ_RATE*6)
+#define DJ_STREAM_BEHIND (DJ_RATE*5/2)
 typedef struct {int16_t *pcm;size_t frames;float wave[DJ_WAVE];float bpm,beat;char path[1024],name[256];unsigned char *cover;size_t cover_size;SDL_mutex *stream_mutex;SDL_Thread *stream_thread;SDL_atomic_t stream_stop;int16_t *stream_pcm;long long stream_start,stream_end,stream_request;} Track;
 #else
 /* mono: i brani troppo lunghi per la memoria stanno su un canale solo. */

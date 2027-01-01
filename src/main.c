@@ -38,6 +38,7 @@
 #define TAU 6.283185307f
 #ifdef __PSP__
 #include <psppower.h>
+#include <pspthreadman.h>
 #endif
 #ifdef __vita__
 #include <psp2/ctrl.h>
@@ -264,7 +265,13 @@ static void full_path(const char *in,char *out,size_t cap){
  snprintf(out,cap,"%s",in);
 }
 static void queue_add(const char *name){char path[1024];full_path(name,path,sizeof(path));for(int i=0;i<track_count;i++)if(!strcmp(tracks[i],path)){selection=i;return;}if(track_count>=MAX_TRACKS){message("Coda piena: massimo 256 brani");return;}snprintf(tracks[track_count],sizeof(tracks[0]),"%s",path);selection=track_count++;message("Brano aggiunto alla coda");}
-static int decode_job(void *data){LoadJob *j=data;SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+static int decode_job(void *data){LoadJob *j=data;
+#ifdef __PSP__
+ sceKernelChangeThreadPriority(sceKernelGetThreadId(),48);/* SDL qui sbaglia: LOW sulla PSP vorrebbe dire quasi il massimo */
+#else
+ SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+#endif
+
 #ifdef __vita__
  sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_2);
 #endif
