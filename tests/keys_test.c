@@ -52,6 +52,14 @@ int main(void){SDL_Init(SDL_INIT_AUDIO);if(!audio_init(&audio,NULL))return 1;SDL
  pronto(0,0);premi(SDL_CONTROLLER_BUTTON_Y);vedi("TRIANGOLO apre i brani",browsing);browser_count=3;browser_selection=0;premi(DOWN);vedi("nell'elenco le frecce scorrono",browser_selection==1);
  pronto(0,0);vai(cell(v_transport(0),5,0));tieni(RIGHT,1.2f);Spot f=focused();vedi("tenendo la freccia la selezione corre",f.r.x>300);
  pronto(0,0);for(int i=0;i<2;i++){active=i;SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_CONTROLLERAXISMOTION;e.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;e.caxis.value=30000;controller_event(&e);vedi("la levetta prende il piatto del deck attivo",D(i).scratching&&!D(1-i).scratching);e.caxis.value=0;controller_event(&e);vedi("e lo lascia",!D(i).scratching);}
+ /* elenco dei brani su cartelle vere */
+ mkdir("brani",0777);mkdir("brani/a",0777);mkdir("brani/b",0777);for(int i=0;i<60;i++){snprintf(n,sizeof n,"brani/b/Brano %02d.mp3",i);FILE *f=fopen(n,"w");if(f)fclose(f);}
+ pronto(0,0);browser_root=0;full_path("brani",browser_path,sizeof browser_path);browser_refresh();browsing=1;vedi("elenco cartelle",browser_count==3);
+ premi(DOWN);premi(DOWN);premi(SDL_CONTROLLER_BUTTON_A);vedi("entra nella cartella",browser_count==61&&browser_selection==0);
+ tieni(DOWN,2);vedi("freccia tenuta scorre",browser_selection>25&&browser_selection<45);int ferma=browser_selection;for(int k=0;k<60;k++)controller_update(1/60.f);vedi("lasciata si ferma",browser_selection==ferma);
+ tieni(DOWN,4);vedi("si ferma in fondo",browser_selection==60);tieni(UP,6);vedi("e in cima",browser_selection==0);
+ premi(SDL_CONTROLLER_BUTTON_B);vedi("uscendo resta sulla cartella",browser_count==3&&browser_selection==2);
+ full_path("brani/b/Brano 07.mp3",browser_last[0],sizeof browser_last[0]);premi(SDL_CONTROLLER_BUTTON_A);browser_path_remember();browsing=0;premi(SDL_CONTROLLER_BUTTON_Y);vedi("riaprendo torna sull'ultimo brano",browsing&&browser_selection==8);
  /* taglio del suono durante lo scratch */
  for(int i=0;i<2;i++){pronto(0,0);active=i;D(0).playing=D(1).playing=0;D(i).playing=1;audio.cross=i;float suono[2048*2],forte=0,piano=0;double passo=D(i).pitch;
   SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_CONTROLLERAXISMOTION;e.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;e.caxis.value=30000;controller_event(&e);

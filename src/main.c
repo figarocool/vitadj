@@ -161,6 +161,9 @@ static SDL_Texture *glyphs(const char *s,SDL_Color c,int tiny,int *w,int *h){
  if(strlen(s)>=sizeof(shorter)){size_t n=sizeof(shorter)-1;while(n&&((unsigned char)s[n]&0xc0)==0x80)n--;memcpy(shorter,s,n);shorter[n]=0;s=shorter;}
  for(int i=0;i<WRITTEN;i++){if(written[i].t&&written[i].colour==colour&&written[i].tiny==tiny&&!strcmp(written[i].s,s)){written[i].used=++write_clock;*w=written[i].w;*h=written[i].h;return written[i].t;}if(written[i].used<written[old].used)old=i;}
  SDL_Surface *p=TTF_RenderUTF8_Blended(tiny?small:font,s,c);if(!p)return NULL;
+#ifdef __PSP__
+ if(p->w>512)p->w=512;/* la PSP non disegna immagini piu' larghe: un titolo lungo restava invisibile */
+#endif
  SDL_Texture *t=surface_texture(renderer,p);*w=p->w*TEXT_SCALE;*h=p->h*TEXT_SCALE;SDL_FreeSurface(p);if(!t)return NULL;
  if(written[old].t)SDL_DestroyTexture(written[old].t);
  snprintf(written[old].s,sizeof(written[old].s),"%s",s);written[old].colour=colour;written[old].tiny=tiny;written[old].w=*w;written[old].h=*h;written[old].t=t;written[old].used=++write_clock;return t;
@@ -253,9 +256,12 @@ static void browser_refresh(void){browser_count=browser_selection=0;if(browser_r
  for(int i=0;mounts[i];i++){DIR *d=opendir(mounts[i]);if(d){closedir(d);browser_add(mounts[i],mounts[i],1);}}
  }else{browser_add("..","..",1);DIR *d=opendir(browser_path);if(!d)return;struct dirent *de;while((de=readdir(d))&&browser_count<MAX_BROWSER_ENTRIES){if(!strcmp(de->d_name,".")||!strcmp(de->d_name,".."))continue;char path[1024];size_t plen=strlen(browser_path);int n=snprintf(path,sizeof(path),"%s%s%s",browser_path,plen&&browser_path[plen-1]=='/'?"":"/",de->d_name);if(n<0||n>=(int)sizeof(path))continue;if(entry_is_directory(de,path))browser_add(de->d_name,path,1);else{if(audio_supported(de->d_name))browser_add(de->d_name,path,0);}}closedir(d);qsort(browser_entries,(size_t)browser_count,sizeof(browser_entries[0]),compare_browser);}}
 static void browser_path_remember(void){browser_saved_root[active]=browser_root;snprintf(browser_saved_path[active],sizeof(browser_saved_path[active]),"%s",browser_path);browser_state_save();}
-static void browser_open(void){browser_root=browser_saved_root[active];snprintf(browser_path,sizeof(browser_path),"%s",browser_saved_path[active]);browser_refresh();selection=browser_selection;browsing=1;}
-static void browser_parent(void){if(browser_root)return;char *slash=strrchr(browser_path,'/');if(slash&&slash>browser_path+4)*slash=0;else{browser_path[0]=0;browser_root=1;}browser_refresh();browser_path_remember();}
-static void browser_activate(int n){if(n<0||n>=browser_count)return;BrowserEntry e=browser_entries[n];if(e.directory){if(browser_root){snprintf(browser_path,sizeof(browser_path),"%s",e.path);browser_root=0;}else if(!strcmp(e.name,"..")){browser_parent();return;}else snprintf(browser_path,sizeof(browser_path),"%s",e.path);browser_refresh();browser_path_remember();return;}browser_path_remember();load(active,e.path);browsing=0;}
+/* Rimette la selezione dov'era: sulla cartella da cui si esce o sull'ultimo brano caricato. */
+static char browser_last[2][1024];
+static void browser_select(const char *path){for(int i=0;i<browser_count;i++)if(!strcmp(browser_entries[i].path,path)){browser_selection=i;return;}}
+static void browser_open(void){browser_root=browser_saved_root[active];snprintf(browser_path,sizeof(browser_path),"%s",browser_saved_path[active]);browser_refresh();browser_select(browser_last[active]);selection=browser_selection;browsing=1;}
+static void browser_parent(void){if(browser_root)return;char left[1024];snprintf(left,sizeof(left),"%s",browser_path);char *slash=strrchr(browser_path,'/');if(slash&&slash>browser_path+4)*slash=0;else{browser_path[0]=0;browser_root=1;}browser_refresh();browser_select(left);browser_path_remember();}
+static void browser_activate(int n){if(n<0||n>=browser_count)return;BrowserEntry e=browser_entries[n];if(e.directory){if(browser_root){snprintf(browser_path,sizeof(browser_path),"%s",e.path);browser_root=0;}else if(!strcmp(e.name,"..")){browser_parent();return;}else snprintf(browser_path,sizeof(browser_path),"%s",e.path);browser_refresh();browser_path_remember();return;}browser_path_remember();snprintf(browser_last[active],sizeof(browser_last[active]),"%s",e.path);load(active,e.path);browsing=0;}
 static void scan(const char *name){char dir[1024];full_path(name,dir,sizeof(dir));DIR *d=opendir(dir);if(!d)return;struct dirent *e;while((e=readdir(d))&&track_count<MAX_TRACKS){if(audio_supported(e->d_name)){int k=snprintf(tracks[track_count],1024,"%s/%s",dir,e->d_name);if(k<1024)track_count++;}}closedir(d);qsort(tracks,(size_t)track_count,sizeof(tracks[0]),compare_paths);}
 /* Lo stesso file deve avere sempre lo stesso nome, altrimenti finisce due volte in coda. */
 static void full_path(const char *in,char *out,size_t cap){
@@ -875,7 +881,11 @@ static void controller_trigger(int side,Sint16 value){
  else if(!trigger_cross&&!browsing){if(trigger_deck<0){trigger_deck=active;trigger_base=audio.deck[active].sweep;}audio.deck[trigger_deck].sweep=clamp(trigger_base+trigger_level[1]-trigger_level[0],-1,1);}
  audio_unlock(&audio);
 }
+/* Nell'elenco dei brani, tenendo premuto su o giu' si scorre da soli. */
+static int list_hold;static float list_time;
 static void controller_update(float dt){
+ if(!browsing)list_hold=0;
+ if(list_hold){list_time+=dt;while(list_time>.35f){list_time-=.05f;action(list_hold>0?SDLK_DOWN:SDLK_UP,0);}}
  keys_update(dt);
  static int lit=-1;static SDL_GameController *lit_on;
  if(trigger_cross&&select_held){select_used=1;audio_lock(&audio);audio.cross=clamp(audio.cross+(trigger_level[1]-trigger_level[0])*dt*2,0,1);stop_automix_by_hand();audio_unlock(&audio);}
@@ -887,9 +897,10 @@ static void controller_event(const SDL_Event *e){
  if(e->type==SDL_CONTROLLERDEVICEREMOVED){
   if(controller&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))==e->cdevice.which){
    /* Se si scarica a meta' serata non deve restare niente di premuto. */
-   SDL_GameControllerClose(controller);controller=NULL;select_held=0;keys_reset();for(int i=0;i<2;i++)for(int k=0;k<2;k++)controller_stick_axis(i,k,0);
+   SDL_GameControllerClose(controller);controller=NULL;select_held=0;list_hold=0;keys_reset();for(int i=0;i<2;i++)for(int k=0;k<2;k++)controller_stick_axis(i,k,0);
    trigger_level[0]=trigger_level[1]=0;trigger_cross=0;if(trigger_deck>=0){audio_lock(&audio);audio.deck[trigger_deck].sweep=trigger_base;audio_unlock(&audio);trigger_deck=-1;}message("Controller scollegato");}
   return;}
+ if((e->type==SDL_CONTROLLERBUTTONDOWN||e->type==SDL_CONTROLLERBUTTONUP)&&(e->cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_UP||e->cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_DOWN)){list_hold=e->type==SDL_CONTROLLERBUTTONUP||!browsing?0:e->cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_DOWN?1:-1;list_time=0;}
  if((e->type==SDL_CONTROLLERBUTTONDOWN||e->type==SDL_CONTROLLERBUTTONUP)&&keys_event(e->cbutton.button,e->type==SDL_CONTROLLERBUTTONDOWN))return;
  if(KEYS_ONLY&&e->type==SDL_CONTROLLERAXISMOTION&&e->caxis.axis<=SDL_CONTROLLER_AXIS_LEFTY){keys_stick(e->caxis.axis,e->caxis.value);return;}
  if(e->type==SDL_CONTROLLERAXISMOTION){if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)controller_stick_axis(0,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)controller_stick_axis(0,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTX)controller_stick_axis(1,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTY)controller_stick_axis(1,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERLEFT||e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT)controller_trigger(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT,e->caxis.value);}

@@ -144,7 +144,7 @@ Con un DualShock 4 la Vita resta appoggiata come schermo e si mixa dal controlle
 
 Si può collegare e scollegare a programma aperto. Provato con un controller simulato: su un DualShock 4 vero è ancora da provare.
 
-Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/destra entra in una cartella o carica il brano selezionato, quadrato aggiunge il brano selezionato alla coda, su/giù sposta la selezione, cerchio/sinistra torna alla cartella precedente (alla radice chiude il selettore). Sul PC `Q` aggiunge il brano selezionato. I file caricati dal selettore PC, browser e drag/drop entrano automaticamente nella coda per Automix. Il browser mostra le memorie effettivamente montate: su Vita `ux0:`, `uma0:`, `imc0:`, `xmc0:` e `ur0:`, senza le partizioni di sistema; su PSP `ms0:`/`ef0:`. Il percorso ricordato resta distinto per deck e viene ripristinato al riavvio.
+Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/destra entra in una cartella o carica il brano selezionato, quadrato aggiunge il brano selezionato alla coda, su/giù sposta la selezione (su Vita e PSP tenendo premuto si scorre), cerchio/sinistra torna alla cartella precedente (alla radice chiude il selettore). Sul PC `Q` aggiunge il brano selezionato. I file caricati dal selettore PC, browser e drag/drop entrano automaticamente nella coda per Automix. Il browser mostra le memorie effettivamente montate: su Vita `ux0:`, `uma0:`, `imc0:`, `xmc0:` e `ur0:`, senza le partizioni di sistema; su PSP `ms0:`/`ef0:`. Il percorso ricordato resta distinto per deck e viene ripristinato al riavvio.
 
 ## PSP e PS Vita
 
