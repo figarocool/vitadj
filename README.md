@@ -4,7 +4,7 @@ Frontend SDL2 basato sull'immagine originale `assets/reference.png`. Il pannello
 
 ## Schermate
 
-Brani di prova creati apposta. Il mixer al centro resta fermo: aprendo i pad cambiano solo i due deck, come su una console vera.
+Brani e copertine di prova creati apposta, qui a tempo fra loro con SYNC. Il mixer al centro resta fermo: aprendo i pad cambiano solo i due deck, come su una console vera.
 
 | Vita, pad chiusi | Vita, pad aperti |
 |---|---|
