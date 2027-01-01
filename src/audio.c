@@ -1,4 +1,7 @@
 #include "audio.h"
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
 #ifndef __PSP__
 #include "formats.h"
 #endif
@@ -108,9 +111,10 @@ int audio_beatgrid(float *env,size_t count,float *bpm,float *beat){
 #ifndef __PSP__
 static void analyze(Track *t,SDL_atomic_t *progress){
  size_t count=t->frames/ENV_HOP;if(count<1)return;float *env=calloc(count,sizeof(float)),low=0;if(!env)return;
+ size_t bin=0,next=t->frames/DJ_WAVE;
  for(size_t i=0;i<t->frames;i++){
  float l=track_sample(t,i,0),r=track_sample(t,i,1),x=(fabsf(l)+fabsf(r))/65536.f;
- size_t bin=(size_t)((uint64_t)i*DJ_WAVE/t->frames);/* a 32 bit traboccava dopo tre minuti */if(x>t->wave[bin])t->wave[bin]=x;
+ if(i>=next){bin++;next=(size_t)((uint64_t)(bin+1)*t->frames/DJ_WAVE);if(bin>=DJ_WAVE-1){bin=DJ_WAVE-1;next=t->frames;}}if(x>t->wave[bin])t->wave[bin]=x;
  float e=env_sample(&low,l,r);if(i/ENV_HOP<count)env[i/ENV_HOP]+=e/ENV_HOP;
  if(progress&&(i&65535u)==0)progress_set(progress,70+(int)(20.0*i/t->frames));
  }
@@ -150,6 +154,10 @@ static int resample_store(Resampler *r,Store *s,char *error,size_t cap){
  if(n&&!store_add(s,out,n,error,cap))return 0;
  size_t used=(size_t)r->at;if(used>r->have)used=r->have;memmove(r->in,r->in+used*2,(r->have-used)*2*sizeof(float));r->have-=used;r->at-=(double)used;return 1;
 }
+/* mpg123 legge pochi byte per volta e sulla Vita ogni lettura costa: qui il file arriva a pezzi da 128 KB. */
+static ssize_t mp3_read(void *file,void *out,size_t n){size_t got=fread(out,1,n,file);return !got&&ferror((FILE*)file)?-1:(ssize_t)got;}
+static off_t mp3_seek(void *file,off_t to,int from){return fseek(file,(long)to,from)?-1:(off_t)ftell(file);}
+static void mp3_close(void *file){fclose(file);}
 static void set_cover(Track *t,const unsigned char *bytes,size_t size);
 /* WAV, AIFF, FLAC, OGG e OPUS. */
 static int decode_source(Store *s,const char *path,char *error,size_t cap,SDL_atomic_t *progress){
@@ -194,7 +202,15 @@ Track *track_decode_progress(const char *path,char *error,size_t cap,SDL_atomic_
  if(!m||!t){snprintf(error,cap,"Memoria insufficiente");goto fail;}
  mpg123_param(m,MPG123_FORCE_RATE,DJ_RATE,0);mpg123_param(m,MPG123_ADD_FLAGS,MPG123_FORCE_STEREO,0);
  mpg123_format_none(m);mpg123_format(m,DJ_RATE,MPG123_STEREO,MPG123_ENC_SIGNED_16);
- if(mpg123_open(m,path)!=MPG123_OK){snprintf(error,cap,"MP3 non leggibile: %s",mpg123_strerror(m));goto fail;}
+#ifndef __PSP__
+ if(mpg123_replace_reader_handle(m,mp3_read,mp3_seek,mp3_close)!=MPG123_OK){snprintf(error,cap,"Decoder MP3 non disponibile");goto fail;}
+ FILE *file=fopen(path,"rb");if(!file){snprintf(error,cap,"MP3 non leggibile");goto fail;}
+ setvbuf(file,NULL,_IOFBF,128*1024);
+ if(mpg123_open_handle(m,file)!=MPG123_OK){
+#else
+ if(mpg123_open(m,path)!=MPG123_OK){
+#endif
+ snprintf(error,cap,"MP3 non leggibile: %s",mpg123_strerror(m));goto fail;}
  struct stat file_info;long long file_bytes=stat(path,&file_info)==0?(long long)file_info.st_size:0;unsigned char block[16384] __attribute__((aligned(4)));
 #ifdef __PSP__
  env=calloc(18000,sizeof(float));if(!env){snprintf(error,cap,"Memoria insufficiente per analizzare il brano");goto fail;}
@@ -300,6 +316,10 @@ static void grain_next(AudioDeck *d){
  d->grain_old=from;d->grain=target+best;d->grain_fade=GRAIN_FADE;d->grain_left=GRAIN;
 }
 #endif
+/* Indietro di n campioni nella coda dell'eco: la Vita non ha la divisione intera, quindi niente resto. */
+static inline size_t back(size_t at,size_t n){return at>=n?at-n:at+DJ_RATE-n;}
+/* Distorsione morbida: come tanh, ma molto piu' leggera. */
+static inline float soft(float x){if(x>=3)return 1;if(x<=-3)return -1;float q=x*x;return x*(27+q)/(27+9*q);}
 void audio_render(Audio *a,float *out,size_t frames){
  memset(out,0,frames*2*sizeof(float));float weights[2]={cosf(a->cross*1.570796327f),sinf(a->cross*1.570796327f)};
 #ifdef __PSP__
@@ -307,6 +327,8 @@ void audio_render(Audio *a,float *out,size_t frames){
 #endif
  a->peak=0;for(int j=0;j<2;j++)a->deck[j].peak=0;
  Svf sweep[2]={{0}},kill1=svf_make(200,.765f),kill2=svf_make(200,1.848f);
+ struct {float alpha,tremolo,tremolo_step,lag,lag_step;size_t echo;} once[2]={{0}};
+ for(int j=0;j<2;j++){const AudioDeck *d=&a->deck[j];once[j].echo=(size_t)(clamp(d->delay_seconds,.04f,.95f)*DJ_RATE);if(d->filter!=0){float amount=fabsf(d->filter),cutoff=d->filter>0?18000*powf(150.f/18000,amount):60*powf(7000.f/60,amount);once[j].alpha=1-expf(-6.283185307f*cutoff/DJ_RATE);}}
  for(size_t f=0;f<frames;f++){
  float mix[2]={0},deck_mix[2][2]={{0}};
  for(int j=0;j<2;j++){
@@ -317,6 +339,11 @@ void audio_render(Audio *a,float *out,size_t frames){
   d->delay_at=(d->delay_at+1)%DJ_RATE;d->echo_out--;continue;
  }
  d->echo_out=0;
+ if(!(f&31)&&d->fx_enabled){/* le onde lente si calcolano ogni 32 campioni e in mezzo si va dritti */
+  float p=d->fx_phase*6.283185307f,q=(d->fx_phase+32.f/DJ_RATE)*6.283185307f;
+  if(d->fx&DJ_FX_TREMOLO){once[j].tremolo=.5f+.5f*sinf(p*6);once[j].tremolo_step=(.5f+.5f*sinf(q*6)-once[j].tremolo)/32;}
+  if(d->fx&DJ_FX_FLANGER){once[j].lag=DJ_RATE*(.004f+.002f*sinf(p*.3f));once[j].lag_step=(DJ_RATE*(.004f+.002f*sinf(q*.3f))-once[j].lag)/32;}
+ }
  if(!(f&31)){d->sweep_now+=(d->sweep-d->sweep_now)*.12f;float s=d->sweep_now;if(fabsf(s)>.02f)sweep[j]=svf_make(s<0?18000*powf(120.f/18000,-s):20*powf(300,s),.9f);}
  d->kill_now+=((d->kill?1.f:0.f)-d->kill_now)*.003f;float amount=clamp((fabsf(d->sweep_now)-.03f)/.05f,0,1);
  double scratch_step=0;if(d->scratching){scratch_step=fmax(-8,fmin(8,(d->scratch_target-d->position)*.008));d->scratch_speed=scratch_step;d->position=fmax(0,fmin(d->position+scratch_step,t->frames-2));}
@@ -342,21 +369,22 @@ void audio_render(Audio *a,float *out,size_t frames){
  if(d->scratching&&fabs(scratch_step)<.015)dry=x=0;
  if(!d->fx_enabled)d->delay[d->delay_at*2+c]=x;
  else{
- if(d->filter!=0){float amount=fabsf(d->filter);float cutoff=d->filter>0?18000*powf(150.f/18000,amount):60*powf(7000.f/60,amount);float alpha=1-expf(-6.283185307f*cutoff/DJ_RATE);d->filter_state[c]+=alpha*(x-d->filter_state[c]);x=d->filter>0?d->filter_state[c]:x-d->filter_state[c];}
- if(d->fx&DJ_FX_DRIVE)x=tanhf(x*5)*.65f;
+ if(d->filter!=0){float alpha=once[j].alpha;d->filter_state[c]+=alpha*(x-d->filter_state[c]);x=d->filter>0?d->filter_state[c]:x-d->filter_state[c];}
+ if(d->fx&DJ_FX_DRIVE)x=soft(x*5)*.65f;
  if(d->fx&DJ_FX_CRUSH)x=roundf(x*16)/16;
- if(d->fx&DJ_FX_TREMOLO)x*=.5f+.5f*sinf(d->fx_phase*6.283185307f*6);
- size_t tap=(d->delay_at+DJ_RATE-(size_t)(clamp(d->delay_seconds,.04f,.95f)*DJ_RATE))%DJ_RATE;
+ if(d->fx&DJ_FX_TREMOLO)x*=once[j].tremolo;
+ size_t tap=back(d->delay_at,once[j].echo);
  float echo=d->delay[tap*2+c];
- if(d->fx&DJ_FX_FLANGER){float lag=DJ_RATE*(.002f+.002f*(1+sinf(d->fx_phase*6.283185307f*.3f)));size_t f1=(d->delay_at+DJ_RATE-(size_t)lag)%DJ_RATE,f2=(f1+DJ_RATE-1)%DJ_RATE;float phase=lag-floorf(lag);x=.65f*x+.5f*(d->delay[f1*2+c]*(1-phase)+d->delay[f2*2+c]*phase);}
- if(d->fx&DJ_FX_REVERB){static const float taps[4]={.071f,.113f,.173f,.229f};float room=0;for(int k=0;k<4;k++){size_t at=(d->delay_at+DJ_RATE-(size_t)((taps[k]+c*.007f)*DJ_RATE))%DJ_RATE;room+=d->delay[at*2+c]*.16f;}x+=room;}
+ if(d->fx&DJ_FX_FLANGER){float lag=once[j].lag;size_t f1=back(d->delay_at,(size_t)lag),f2=back(f1,1);float phase=lag-floorf(lag);x=.65f*x+.5f*(d->delay[f1*2+c]*(1-phase)+d->delay[f2*2+c]*phase);}
+ if(d->fx&DJ_FX_REVERB){static const unsigned taps[2][4]={{3131,4983,7629,10098},{3439,5292,7937,10407}};float room=0;for(int k=0;k<4;k++){size_t at=back(d->delay_at,taps[c][k]);room+=d->delay[at*2+c]*.16f;}x+=room;}
  d->delay[d->delay_at*2+c]=clamp(x+echo*clamp(d->feedback,0,.8f),-1,1);
  if(d->delay_on)x=.7f*x+.75f*echo;
  if(d->filter!=0||d->fx||d->delay_on)x=dry*(1-d->wet)+x*d->wet;
  }
  x*=d->gain;deck_mix[j][c]+=x;x*=d->volume;if(fabsf(x)>d->peak)d->peak=fabsf(x);mix[c]+=x*weights[j];
  }
- d->delay_at=(d->delay_at+1)%DJ_RATE;d->fx_phase+=1.f/DJ_RATE;if(d->fx_phase>100)d->fx_phase-=100;if(key){d->grain++;d->grain_old++;d->grain_left--;if(d->grain_fade>0)d->grain_fade--;}if(!d->scratching)d->position+=d->pitch;
+ if(++d->delay_at>=DJ_RATE)d->delay_at=0;
+ once[j].tremolo+=once[j].tremolo_step;once[j].lag+=once[j].lag_step;d->fx_phase+=1.f/DJ_RATE;if(d->fx_phase>100)d->fx_phase-=100;if(key){d->grain++;d->grain_old++;d->grain_left--;if(d->grain_fade>0)d->grain_fade--;}if(!d->scratching)d->position+=d->pitch;
  }
  for(int j=0;j<DJ_PADS;j++){Sampler *s=&a->sample[j];if(!s->playing||!s->pcm)continue;size_t at=(size_t)s->position;if(at>=s->frames){s->playing=0;continue;}mix[0]+=s->pcm[2*at]/32768.f*.5f;mix[1]+=s->pcm[2*at+1]/32768.f*.5f;s->position++;}
  /* Limitatore: quando il suono si accumula abbassa tutto un attimo, invece di tagliare le punte. */
@@ -368,7 +396,13 @@ void audio_render(Audio *a,float *out,size_t frames){
  for(int j=1;j>=0;j--){Track *t=a->deck[j].track;if(t&&t->stream_mutex)SDL_UnlockMutex(t->stream_mutex);}
 #endif
 }
-static void callback(void *userdata,Uint8 *bytes,int len){audio_render(userdata,(float*)bytes,(size_t)len/(2*sizeof(float)));}
+static void callback(void *userdata,Uint8 *bytes,int len){
+#ifdef __vita__
+ /* L'audio ha un core tutto suo: la grafica sta sul primo, il caricamento dei brani sul terzo. */
+ static int placed;if(!placed){placed=1;sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_1);}
+#endif
+ audio_render(userdata,(float*)bytes,(size_t)len/(2*sizeof(float)));
+}
 int audio_init(Audio *a,const char *device){
  memset(a,0,sizeof(*a));a->cross=.5f;a->master=.8f;a->limit=1;a->cue_volume=.8f;a->cue_mix=0;for(int i=0;i<2;i++){AudioDeck *d=&a->deck[i];d->pitch=d->gain=d->volume=1;d->wet=.5f;d->feedback=.35f;d->delay_seconds=1.f/3;d->fx_enabled=1;for(int k=0;k<3;k++)d->eq[k]=1;for(int k=0;k<DJ_PADS;k++)d->hot[k]=-1;}
  if(mpg123_init()!=MPG123_OK)return 0;

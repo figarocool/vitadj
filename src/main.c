@@ -34,6 +34,7 @@
 #include <psp2/ctrl.h>
 #include <psp2/power.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 /* Tre brani da 88 MB (TRACK_LIMIT in audio.c) piu' il resto; serve ATTRIBUTE2=12 nel pacchetto. */
 unsigned int _newlib_heap_size_user=276*1024*1024;
 #endif
@@ -207,6 +208,15 @@ static void library_filename(char *path,size_t cap){
 }
 static void library_load_track(Track *t,double *cue_pos,double hot[8]){*cue_pos=0;for(int i=0;i<8;i++)hot[i]=-1;if(!t)return;char file[256],line[1400];library_filename(file,sizeof(file));FILE *f=fopen(file,"r");if(!f)return;while(fgets(line,sizeof(line),f)){char *tab=strchr(line,'\t');if(!tab)continue;*tab++=0;if(strcmp(line,t->path))continue;float bpm;double beat,cue_value,h[8];int version=0;int n=sscanf(tab,"%f\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf\t%d",&bpm,&beat,&cue_value,&h[0],&h[1],&h[2],&h[3],&h[4],&h[5],&h[6],&h[7],&version);if(n>=11&&isfinite(bpm)&&isfinite(beat)&&isfinite(cue_value)){/* Le righe senza versione hanno i BPM della vecchia analisi, sbagliati: si tengono solo i cue. */if(version>=2&&bpm>=60&&bpm<=200){t->bpm=bpm;t->beat=fmax(0,fmin(beat,t->frames-1));}*cue_pos=fmax(0,fmin(cue_value,t->frames-1));for(int i=0;i<8;i++)hot[i]=isfinite(h[i])&&h[i]>=0&&h[i]<t->frames?h[i]:-1;}break;}fclose(f);}
 static void library_store_deck(int index){if(index<0||index>1)return;char file[256],temp[300];double cue_value,hot[8];float bpm;double beat;char path[1024];audio_lock(&audio);AudioDeck *d=&audio.deck[index];if(!d->track||!d->track->path[0]){audio_unlock(&audio);return;}snprintf(path,sizeof(path),"%s",d->track->path);bpm=d->track->bpm;beat=d->track->beat;cue_value=d->cue;memcpy(hot,d->hot,sizeof(hot));audio_unlock(&audio);library_filename(file,sizeof(file));snprintf(temp,sizeof(temp),"%s.tmp",file);FILE *in=fopen(file,"r"),*out=fopen(temp,"w");if(!out){if(in)fclose(in);return;}char line[1400];while(in&&fgets(line,sizeof(line),in)){char *tab=strchr(line,'\t');if(tab){*tab=0;int same=!strcmp(line,path);*tab='\t';if(same)continue;}fputs(line,out);}if(in)fclose(in);fprintf(out,"%s\t%.5f\t%.3f\t%.3f",path,bpm,beat,cue_value);for(int i=0;i<8;i++)fprintf(out,"\t%.3f",hot[i]);fputs("\t2\n",out);int ok=fclose(out)==0;if(ok)rename(temp,file);else remove(temp);}
+/* La Vita dice gia' nell'elenco se una voce e' una cartella. Chiederlo alla scheda per ogni voce
+   bloccava i comandi per secondi nelle cartelle piene, come ux0:data. */
+static int entry_is_directory(const struct dirent *e,const char *path){
+#ifdef __vita__
+ (void)path;return SCE_S_ISDIR(e->d_stat.st_mode);
+#else
+ struct stat st;return !audio_supported(e->d_name)&&!stat(path,&st)&&S_ISDIR(st.st_mode);
+#endif
+}
 static void browser_refresh(void){browser_count=browser_selection=0;if(browser_root){
 #ifdef __PSP__
  const char *mounts[]={"ms0:/","ef0:/",NULL};
@@ -215,7 +225,7 @@ static void browser_refresh(void){browser_count=browser_selection=0;if(browser_r
  const char *vita_mounts[]={"ux0:/","uma0:/","imc0:/","xmc0:/","ur0:/",NULL};const char **mounts=HANDHELD_UI?vita_mounts:pc_mounts;
 #endif
  for(int i=0;mounts[i];i++){DIR *d=opendir(mounts[i]);if(d){closedir(d);browser_add(mounts[i],mounts[i],1);}}
- }else{browser_add("..","..",1);DIR *d=opendir(browser_path);if(!d)return;struct dirent *de;while((de=readdir(d))&&browser_count<MAX_BROWSER_ENTRIES){if(!strcmp(de->d_name,".")||!strcmp(de->d_name,".."))continue;char path[1024];size_t plen=strlen(browser_path);int n=snprintf(path,sizeof(path),"%s%s%s",browser_path,plen&&browser_path[plen-1]=='/'?"":"/",de->d_name);if(n<0||n>=(int)sizeof(path))continue;struct stat st;if(stat(path,&st))continue;if(S_ISDIR(st.st_mode))browser_add(de->d_name,path,1);else{if(audio_supported(de->d_name))browser_add(de->d_name,path,0);}}closedir(d);qsort(browser_entries,(size_t)browser_count,sizeof(browser_entries[0]),compare_browser);}}
+ }else{browser_add("..","..",1);DIR *d=opendir(browser_path);if(!d)return;struct dirent *de;while((de=readdir(d))&&browser_count<MAX_BROWSER_ENTRIES){if(!strcmp(de->d_name,".")||!strcmp(de->d_name,".."))continue;char path[1024];size_t plen=strlen(browser_path);int n=snprintf(path,sizeof(path),"%s%s%s",browser_path,plen&&browser_path[plen-1]=='/'?"":"/",de->d_name);if(n<0||n>=(int)sizeof(path))continue;if(entry_is_directory(de,path))browser_add(de->d_name,path,1);else{if(audio_supported(de->d_name))browser_add(de->d_name,path,0);}}closedir(d);qsort(browser_entries,(size_t)browser_count,sizeof(browser_entries[0]),compare_browser);}}
 static void browser_path_remember(void){browser_saved_root[active]=browser_root;snprintf(browser_saved_path[active],sizeof(browser_saved_path[active]),"%s",browser_path);browser_state_save();}
 static void browser_open(void){browser_root=browser_saved_root[active];snprintf(browser_path,sizeof(browser_path),"%s",browser_saved_path[active]);browser_refresh();selection=browser_selection;browsing=1;}
 static void browser_parent(void){if(browser_root)return;char *slash=strrchr(browser_path,'/');if(slash&&slash>browser_path+4)*slash=0;else{browser_path[0]=0;browser_root=1;}browser_refresh();browser_path_remember();}
@@ -229,7 +239,11 @@ static void full_path(const char *in,char *out,size_t cap){
  snprintf(out,cap,"%s",in);
 }
 static void queue_add(const char *name){char path[1024];full_path(name,path,sizeof(path));for(int i=0;i<track_count;i++)if(!strcmp(tracks[i],path)){selection=i;return;}if(track_count>=MAX_TRACKS){message("Coda piena: massimo 256 brani");return;}snprintf(tracks[track_count],sizeof(tracks[0]),"%s",path);selection=track_count++;message("Brano aggiunto alla coda");}
-static int decode_job(void *data){LoadJob *j=data;SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);j->result=track_decode_progress(j->path,j->error,sizeof(j->error),&j->progress);SDL_AtomicSet(&j->done,1);return 0;}
+static int decode_job(void *data){LoadJob *j=data;SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+#ifdef __vita__
+ sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_2);
+#endif
+ j->result=track_decode_progress(j->path,j->error,sizeof(j->error),&j->progress);SDL_AtomicSet(&j->done,1);return 0;}
 static void load(int i,const char *path){DeckUI *u=&decks[i];if(u->job||u->changing){message("Cambio disco in corso");automix_loading[i]=0;return;}size_t n=strlen(path);struct stat st;if(n>=1024||!audio_supported(path)||stat(path,&st)||!S_ISREG(st.st_mode)){message(HANDHELD_PSP?"Scegli un file MP3":"Formati: MP3, WAV, AIFF, FLAC, OGG, OPUS");automix_loading[i]=0;return;}
  LoadJob *j=calloc(1,sizeof(*j));if(!j){message("Memoria insufficiente");automix_loading[i]=0;return;}j->autoplay=!automix_loading[i]&&!view[1-i].playing;automix_loading[i]=0;full_path(path,j->path,sizeof(j->path));j->thread=SDL_CreateThread(decode_job,"decodifica",j);if(!j->thread){free(j);message("Impossibile avviare il decoder");return;}u->job=j;message("Caricamento e analisi del brano...");}
 static void choose_file(void){
@@ -712,6 +726,7 @@ int main(int argc,char **argv){
 #endif
 #ifdef __vita__
  /* Velocita' piena: caricare un brano mentre l'altro suona non deve far saltare l'audio. */
+ sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_0);
  scePowerSetArmClockFrequency(444);scePowerSetBusClockFrequency(222);scePowerSetGpuClockFrequency(222);scePowerSetGpuXbarClockFrequency(166);
 #endif
  expanded=!HANDHELD_ACTIVE;
