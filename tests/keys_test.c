@@ -52,4 +52,12 @@ int main(void){SDL_Init(SDL_INIT_AUDIO);if(!audio_init(&audio,NULL))return 1;SDL
  pronto(0,0);premi(SDL_CONTROLLER_BUTTON_Y);vedi("TRIANGOLO apre i brani",browsing);browser_count=3;browser_selection=0;premi(DOWN);vedi("nell'elenco le frecce scorrono",browser_selection==1);
  pronto(0,0);vai(cell(v_transport(0),5,0));tieni(RIGHT,1.2f);Spot f=focused();vedi("tenendo la freccia la selezione corre",f.r.x>300);
  pronto(0,0);for(int i=0;i<2;i++){active=i;SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_CONTROLLERAXISMOTION;e.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;e.caxis.value=30000;controller_event(&e);vedi("la levetta prende il piatto del deck attivo",D(i).scratching&&!D(1-i).scratching);e.caxis.value=0;controller_event(&e);vedi("e lo lascia",!D(i).scratching);}
+ /* taglio del suono durante lo scratch */
+ for(int i=0;i<2;i++){pronto(0,0);active=i;D(0).playing=D(1).playing=0;D(i).playing=1;audio.cross=i;float suono[2048*2],forte=0,piano=0;double passo=D(i).pitch;
+  SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_CONTROLLERAXISMOTION;e.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;e.caxis.value=30000;controller_event(&e);
+  tasto(SDL_CONTROLLER_BUTTON_X,1);vedi("QUADRATO taglia il deck che scratcha",D(i).cut&&!D(1-i).cut);vedi("e non fa SYNC",D(i).pitch==passo);
+  e.caxis.value=0;controller_event(&e);vedi("lasciata la levetta il taglio resta",D(i).cut&&!D(i).scratching);
+  audio_render(&audio,suono,2048);audio_render(&audio,suono,2048);for(int k=0;k<4096;k++)piano=fmaxf(piano,fabsf(suono[k]));vedi("suono tagliato",piano<.001f);
+  tasto(SDL_CONTROLLER_BUTTON_X,0);vedi("lasciato il quadrato si riapre",!D(i).cut);audio_render(&audio,suono,2048);audio_render(&audio,suono,2048);for(int k=0;k<4096;k++)forte=fmaxf(forte,fabsf(suono[k]));vedi("il suono torna",forte>.05f);
+  premi(SDL_CONTROLLER_BUTTON_X);vedi("fuori dallo scratch resta SYNC",!D(i).cut&&D(i).pitch!=passo);}
  printf("tasti PSP provati: %d, non funzionano: %d, mosse al massimo per un comando: %d\n",fatti,male,massimo);return male!=0;}

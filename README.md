@@ -126,7 +126,8 @@ La PSP non ha il touch: un comando è sempre evidenziato in giallo.
 | SELECT + sinistra, destra | Loop lungo la metà / il doppio |
 | SELECT + quadrato / triangolo | Bassi via / uscita con eco |
 | SELECT + L / R | CUE A / CUE B: anteprima in cuffia |
-| Levetta | Scratch del deck attivo |
+| Levetta | Scratch del deck attivo, ruotandola |
+| Quadrato durante lo scratch | Taglia il suono finché resta premuto |
 
 Crossfader, filtro, pitch ed equalizzatore si fermano un attimo sul centro: per passare oltre si ripreme la freccia.
 

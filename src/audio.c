@@ -365,7 +365,7 @@ void audio_render(Audio *a,float *out,size_t frames){
   if(d->fx&DJ_FX_FLANGER){once[j].lag=DJ_RATE*(.004f+.002f*sinf(p*.3f));once[j].lag_step=(DJ_RATE*(.004f+.002f*sinf(q*.3f))-once[j].lag)/32;}
  }
  if(!(f&31)){d->sweep_now+=(d->sweep-d->sweep_now)*.12f;float s=d->sweep_now;if(fabsf(s)>.02f)sweep[j]=svf_make(s<0?18000*powf(120.f/18000,-s):20*powf(300,s),.9f);}
- d->kill_now+=((d->kill?1.f:0.f)-d->kill_now)*.003f;float amount=clamp((fabsf(d->sweep_now)-.03f)/.05f,0,1);
+ d->kill_now+=((d->kill?1.f:0.f)-d->kill_now)*.003f;d->cut_now+=((d->cut?1.f:0.f)-d->cut_now)*.02f;float amount=clamp((fabsf(d->sweep_now)-.03f)/.05f,0,1);
  int key=0;size_t at=0;float frac=0;double scratch_step=0;
 #ifdef __PSP__
  const int16_t *here=NULL,*after=NULL;if(quick[j].ok){size_t n=quick[j].at+1;if(n>=DJ_STREAM_FRAMES)n=0;here=t->stream_pcm+quick[j].at*2;after=t->stream_pcm+n*2;frac=quick[j].frac;}else
@@ -409,7 +409,7 @@ void audio_render(Audio *a,float *out,size_t frames){
  if(d->delay_on)x=.7f*x+.75f*echo;
  if(d->filter!=0||d->fx||d->delay_on)x=dry*(1-d->wet)+x*d->wet;
  }
- x*=d->gain;deck_mix[j][c]+=x;x*=d->volume;if(fabsf(x)>d->peak)d->peak=fabsf(x);mix[c]+=x*weights[j];
+ x*=d->gain;deck_mix[j][c]+=x;x*=d->volume*(1-d->cut_now);if(fabsf(x)>d->peak)d->peak=fabsf(x);mix[c]+=x*weights[j];
  }
  if(++d->delay_at>=DJ_RATE)d->delay_at=0;
  once[j].tremolo+=once[j].tremolo_step;once[j].lag+=once[j].lag_step;d->fx_phase+=1.f/DJ_RATE;if(d->fx_phase>100)d->fx_phase-=100;if(key){d->grain++;d->grain_old++;d->grain_left--;if(d->grain_fade>0)d->grain_fade--;}

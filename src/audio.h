@@ -26,7 +26,7 @@ typedef struct {
  float delay[DJ_RATE*2];size_t delay_at;int delay_on;
  /* Filtro del DJ: a sinistra toglie gli alti, a destra i bassi, al centro non tocca niente. */
  float sweep,sweep_now,sweep_state[2][2];
- int kill;float kill_now,kill_state[2][4];
+ int kill;float kill_now,kill_state[2][4];int cut;float cut_now;/* taglio del suono durante lo scratch */
  /* Uscita con eco: quanti campioni di coda restano da suonare. */
  int echo_out,echo_length;size_t echo_tap;
  /* Tonalita' bloccata: si suonano pezzetti a velocita' naturale, incollati dove le onde combaciano. */

@@ -552,7 +552,7 @@ static const char *const psp_help[]={"FRECCE: scegli il comando   X: premi",
  "SELECT + su/giu: salto di 4 battute   SELECT + START: apre i pad",
  "SELECT + X su un pad: cancella il cue o il campione",
  "SELECT + L/R: cuffia su A o B",
- "Levetta: scratch del deck attivo",
+ "Levetta: scratch. Mentre scratchi, QUADRATO taglia il suono",
  "Solo MP3, nella cartella MUSIC della memory stick"};
 static const char *const pc_help[]={"L / clic sul titolo: scegli il brano. B: elenco music/. V: cuffia.",
  "TAB: cambia deck. Spazio: play/pausa. S: stop e torna a zero.",
@@ -807,12 +807,19 @@ static void keys_update(float dt){
  arrow_time+=dt;if(arrow_time<.3f)return;
  if(keys_held)arrow_step(dt*.7f,0);else if(arrow_time>.4f){arrow_time-=.1f;focus_move(arrow_x,arrow_y);}
 }
-static void keys_reset(void){keys_held=keys_used=arrow_x=arrow_y=0;}
+/* Mentre si scratcha il quadrato taglia il suono finche' e' premuto, come il crossfader con l'altra mano. */
+static int cut_deck=-1;
+static void cut_set(int deck){audio_lock(&audio);if(cut_deck>=0)audio.deck[cut_deck].cut=0;cut_deck=deck;if(deck>=0)audio.deck[deck].cut=1;audio_unlock(&audio);}
+static void keys_reset(void){cut_set(-1);keys_held=keys_used=arrow_x=arrow_y=0;}
 /* Ritorna 1 se il tasto e' stato usato qui. */
 static int keys_event(int b,int down){
  if(!KEYS_ONLY)return 0;
  int dx=b==SDL_CONTROLLER_BUTTON_DPAD_RIGHT?1:b==SDL_CONTROLLER_BUTTON_DPAD_LEFT?-1:0,dy=b==SDL_CONTROLLER_BUTTON_DPAD_DOWN?1:b==SDL_CONTROLLER_BUTTON_DPAD_UP?-1:0;
  int key=b==SDL_CONTROLLER_BUTTON_A?KEY_X:b==SDL_CONTROLLER_BUTTON_LEFTSHOULDER?KEY_L:b==SDL_CONTROLLER_BUTTON_RIGHTSHOULDER?KEY_R:0;
+ if(b==SDL_CONTROLLER_BUTTON_X){
+  if(!down&&cut_deck>=0){cut_set(-1);return 1;}
+  if(down&&!select_held&&!browsing)for(int i=0;i<2;i++)if(stick_scratching[i]){cut_set(i);return 1;}
+ }
  if(!down){
   if(dx||dy){if(dx==arrow_x&&dy==arrow_y)arrow_x=arrow_y=0;return 1;}
   if(key&&(keys_held&key)){keys_held&=~key;if(key!=KEY_X&&!(keys_used&key)&&!browsing)active=key==KEY_R;keys_used&=~key;return 1;}
