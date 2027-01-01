@@ -103,6 +103,20 @@ F1 mostra la guida nell'app. Il mouse agisce su pulsanti, waveform e fader; la r
 | SELECT + sinistra, destra | Loop lungo la metà / il doppio |
 | SELECT + quadrato / triangolo | Bassi via / uscita con eco |
 | Levette | Scratch sui due piatti (Vita) |
+| SELECT + L / R | CUE A / CUE B: anteprima in cuffia |
+
+### Controller PS4 (facoltativo)
+
+Con un DualShock 4 la Vita resta appoggiata come schermo e si mixa dal controller. Su una Vita modificata serve il plugin [ds4vita](https://github.com/xerpi/ds4vita); su PlayStation TV e PC si collega senza aggiungere niente. Senza controller non cambia nulla. I tasti sono quelli della tabella sopra (SHARE è SELECT, OPTIONS è START), più questi:
+
+| Tasto | Azione |
+|---|---|
+| L2 / R2 | Filtro del deck attivo: L2 toglie gli alti, R2 i bassi, quanto più si preme. Lasciando torna dov'era |
+| SHARE + L2 / R2 | Crossfader verso A / verso B, più veloce se si preme di più |
+| Touchpad | Su Vita, con ds4vita, vale come lo schermo touch |
+| Luce | Verde quando i tasti comandano il deck A, arancio per il B |
+
+Si può collegare e scollegare a programma aperto. Provato con un controller simulato: su un DualShock 4 vero è ancora da provare.
 
 Toccando la percentuale sotto il pitch si torna a zero. Nel selettore, croce/destra entra in una cartella o carica il brano selezionato, quadrato aggiunge il brano selezionato alla coda, su/giù sposta la selezione, cerchio/sinistra torna alla cartella precedente (alla radice chiude il selettore). Sul PC `Q` aggiunge il brano selezionato. I file caricati dal selettore PC, browser e drag/drop entrano automaticamente nella coda per Automix. Il browser mostra le memorie effettivamente montate: su Vita `ux0:`, `uma0:`, `imc0:`, `xmc0:` e `ur0:`, senza le partizioni di sistema; su PSP `ms0:`/`ef0:`. Il percorso ricordato resta distinto per deck e viene ripristinato al riavvio.
 

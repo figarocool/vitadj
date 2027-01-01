@@ -31,6 +31,7 @@
 #define HANDHELD_ACTIVE (HANDHELD_UI || handheld_preview)
 #define TAU 6.283185307f
 #ifdef __vita__
+#include <psp2/ctrl.h>
 #include <psp2/power.h>
 #include <psp2/kernel/processmgr.h>
 /* Tre brani da 88 MB (TRACK_LIMIT in audio.c) piu' il resto; serve ATTRIBUTE2=12 nel pacchetto. */
@@ -584,7 +585,7 @@ static void render_vita(SDL_Texture **discs,float dt){
  box_button(expanded?"CHIUDI PAD":"APRI PAD",v_bottom(0),expanded,0);snprintf(s,sizeof(s),"CAMBIA DECK: %c",active?'B':'A');box_button(s,v_bottom(1),0,0);box_button("SCEGLI BRANO",v_bottom(2),browsing,0);
  label(status_time>0?status:"CROCE play   CERCHIO cue   QUADRATO sync   TRIANGOLO brano",(SDL_Rect){12,488,936,24},green,1);label("L deck A   R deck B   START apre i pad   SELECT aiuto   SELECT + tasto: altri comandi",(SDL_Rect){12,512,936,24},white,1);
  if(browsing){fill(83,48,794,444,7,13,16);color(68,226,157,255);SDL_Rect box={83,48,794,444};SDL_RenderDrawRect(renderer,&box);text(active?"SCEGLI IL BRANO - DECK B":"SCEGLI IL BRANO - DECK A",103,59,green,0);char location[1100];snprintf(location,sizeof(location),"%s",browser_root?"MEMORIE DISPONIBILI":browser_path);clipped(location,103,87,750,24,white,1);int first=browser_selection>8?browser_selection-8:0;for(int j=first;j<browser_count&&j<first+10;j++){int row=j-first,y=116+row*32;if(j==browser_selection)fill(99,y,762,30,32,72,63);clipped(browser_entries[j].name,108,y+2,744,28,white,0);}label("CROCE apre o carica   QUADRATO mette in coda   CERCHIO indietro",(SDL_Rect){99,446,762,34},white,1);}
- if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text("VITA DJ - COMANDI",98,62,green,0);static const char *lines[]={"CROCE play/pausa   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","L deck A   R deck B   START apre e chiude i pad","Croce direzionale: su/giu pitch, sinistra/destra salto di 4 battute","CUE: da fermo fissa il punto, mentre suona ci torna","SELECT + QUADRATO bassi, TRIANGOLO eco, CROCE loop, sx/dx lunghezza loop","SELECT + tocco su un pad: cancella il cue o il campione","Scratch: gira il disco col dito, o usa le due levette","LIVE: loop, bassi, uscita con eco e filtro dei due deck","GRID: corregge tempo e battute. KEY LOCK blocca la tonalita'","Tocca la percentuale sotto il pitch per riportarlo a zero","CUE A / CUE B: master a sinistra, anteprima in cuffia a destra","Per casse e cuffie separate serve uno sdoppiatore stereo","I mix registrati vanno in data/vitadj/recordings"};for(int k=0;k<13;k++)label_left(lines[k],(SDL_Rect){100,94+k*30,770,26});}
+ if(help||config){fill(76,48,808,444,7,13,16);SDL_Rect box={76,48,808,444};color(75,230,165,255);SDL_RenderDrawRect(renderer,&box);text("VITA DJ - COMANDI",98,62,green,0);static const char *lines[]={"CROCE play/pausa   CERCHIO cue   QUADRATO sync   TRIANGOLO brano","L deck A   R deck B   START apre e chiude i pad","Croce direzionale: su/giu pitch, sinistra/destra salto di 4 battute","CUE: da fermo fissa il punto, mentre suona ci torna","SELECT + QUADRATO bassi, TRIANGOLO eco, CROCE loop, sx/dx lunghezza loop","SELECT + tocco su un pad: cancella il cue o il campione","Scratch: gira il disco col dito, o usa le due levette","LIVE: loop, bassi, uscita con eco e filtro dei due deck","GRID: corregge tempo e battute. KEY LOCK blocca la tonalita'","Tocca la percentuale sotto il pitch per riportarlo a zero","CUE A / CUE B, o SELECT + L/R: master a sinistra, cuffia a destra","Controller PS4: L2/R2 filtro del deck, con SHARE crossfader","Per casse e cuffie separate serve uno sdoppiatore stereo","I mix registrati vanno in data/vitadj/recordings"};for(int k=0;k<14;k++)label_left(lines[k],(SDL_Rect){100,94+k*28,770,24});}
  SDL_RenderPresent(renderer);
 }
 static void drag_control_vita(int kind,int x,int y){
@@ -649,13 +650,49 @@ static void render(SDL_Texture **discs,float dt){
 
  if(browsing){fill(160,140,704,480,9,16,20);text(active?"SCEGLI IL BRANO - DECK B":"SCEGLI IL BRANO - DECK A",183,158,green,0);char location[1100];snprintf(location,sizeof(location),"%s",browser_root?"MEMORIE DISPONIBILI":browser_path);clipped(location,183,176,650,19,white,1);int first=browser_selection>9?browser_selection-9:0;for(int j=first;j<browser_count&&j<first+11;j++){int y=200+(j-first)*31;if(j==browser_selection)fill(180,y,660,29,33,76,68);char label[280];snprintf(label,sizeof(label),"%s",browser_entries[j].name);clipped(label,185,y+3,650,26,white,0);}text("SU/GIU: scorri  DESTRA/INVIO: apri o carica  SINISTRA: indietro",183,550,white,1);}
  if(config){fill(170,155,684,463,10,20,23);text("CONFIGURAZIONE PC",195,179,green,0);char s[160];snprintf(s,sizeof(s),"Audio: %s - stereo %d Hz - PCM float",SDL_GetCurrentAudioDriver()?SDL_GetCurrentAudioDriver():"non disponibile",DJ_RATE);text(s,195,217,white,1);button("SCHERMO INTERO / F",195,275,625,33,0);button(recording.file?"FERMA E SALVA REGISTRAZIONE":"REGISTRA IL MIX IN WAV",195,325,625,33,recording.file!=NULL);button("SALVA VOLUMI, EQ E CROSSFADER",195,375,625,33,0);button("RIPRISTINA MIXER",195,425,625,33,0);text("Uscita audio: dispositivo predefinito del sistema.",195,489,white,1);text("Clic fuori dal pannello o ESC per chiudere.",195,570,white,1);}
- if(help){fill(100,112,824,545,9,18,23);text("VITA DJ - COMANDI PC",122,129,green,0);const char *lines[]={"L / clic sul titolo: scegli il brano. B: elenco music/. V: cuffia.","TAB: cambia deck. Spazio: play/pausa. S: stop e torna a zero.","C / CUE: da fermo fissa il punto, mentre suona ci torna. SHIFT+C: fissa.","1-8: pad. SHIFT+pad: cancella cue/campione; in PAD FX azzera effetti.","M / intestazioni colorate: Hot Cue, Pad FX, Beat Jump, Sampler.","O: loop a tempo, , e . lo dimezzano e raddoppiano. Frecce: salto 4 beat.","Y / SYNC: tempo/fase. T: tap tempo. Ctrl+frecce: correggi beatgrid.","SU/GIU: pitch +/-1%. Trascina pitch, volumi, EQ e crossfader.","Waveform: cerca nel brano. Trascina i piatti (mouse/touch): SCRATCH.","Levette analogiche: SX controlla A, DX controlla B; centro = rilascio.","FX indipendenti A/B: delay, filtri, drive, crush, tremolo, flanger, reverb.","R: registra WAV. A: automix a frase. P: config. F: schermo intero.","CUE A/B: master mono a sinistra, deck in cuffia mono a destra.","K: bassi via. E: uscita con eco. N: tonalita' bloccata. Filtro: scheda LIVE.","La registrazione salva il master stereo, senza includere il cue."};for(int i=0;i<15;i++)text(lines[i],122,173+i*29,white,1);}
+ if(help){fill(100,112,824,545,9,18,23);text("VITA DJ - COMANDI PC",122,129,green,0);const char *lines[]={"L / clic sul titolo: scegli il brano. B: elenco music/. V: cuffia.","TAB: cambia deck. Spazio: play/pausa. S: stop e torna a zero.","C / CUE: da fermo fissa il punto, mentre suona ci torna. SHIFT+C: fissa.","1-8: pad. SHIFT+pad: cancella cue/campione; in PAD FX azzera effetti.","M / intestazioni colorate: Hot Cue, Pad FX, Beat Jump, Sampler.","O: loop a tempo, , e . lo dimezzano e raddoppiano. Frecce: salto 4 beat.","Y / SYNC: tempo/fase. T: tap tempo. Ctrl+frecce: correggi beatgrid.","SU/GIU: pitch +/-1%. Trascina pitch, volumi, EQ e crossfader.","Waveform: cerca nel brano. Trascina i piatti (mouse/touch): SCRATCH.","Levette analogiche: SX controlla A, DX controlla B; centro = rilascio.","FX indipendenti A/B: delay, filtri, drive, crush, tremolo, flanger, reverb.","R: registra WAV. A: automix a frase. P: config. F: schermo intero.","CUE A/B: master mono a sinistra, deck in cuffia mono a destra.","K: bassi via. E: uscita con eco. N: tonalita' bloccata. Filtro: scheda LIVE.","La registrazione salva il master stereo, senza includere il cue.","Controller: L2/R2 filtro del deck attivo, con SELECT/SHARE crossfader."};for(int i=0;i<16;i++)text(lines[i],122,173+i*29,white,1);}
  SDL_RenderPresent(renderer);
 }
 /* SELECT tenuto premuto: i comandi da mixaggio senza toccare lo schermo. */
 static int select_button(int b){
  switch(b){case SDL_CONTROLLER_BUTTON_A:loop_toggle();return 1;case SDL_CONTROLLER_BUTTON_X:kill_toggle(active);return 1;case SDL_CONTROLLER_BUTTON_Y:echo_exit(active);return 1;
+ case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:cue_monitor(0);return 1;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:cue_monitor(1);return 1;
  case SDL_CONTROLLER_BUTTON_DPAD_LEFT:loop_scale(.5f);return 1;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:loop_scale(2);return 1;default:return 0;}
+}
+/* ---- Controller esterno (DualShock 4 o simile). Facoltativo: senza, non cambia niente. ----
+   L2 e R2 sono graduali: spingono il filtro del deck attivo e lasciandoli torna dov'era.
+   Con SELECT (SHARE) premuto muovono invece il crossfader, piu' veloce se si preme di piu'. */
+static SDL_GameController *controller;
+static float trigger_level[2],trigger_base;static int trigger_deck=-1,trigger_cross;
+static void controller_trigger(int side,Sint16 value){
+#ifdef __vita__
+ /* L e R della Vita non sono grilletti: si ascolta solo un controller esterno. */
+ SceCtrlPortInfo info;if(sceCtrlGetControllerPortInfo(&info)<0||!(info.port[1]&(SCE_CTRL_TYPE_DS3|SCE_CTRL_TYPE_DS4)))return;
+#endif
+ trigger_level[side]=clamp((value/32767.f-.06f)/.94f,0,1);
+ int resting=trigger_level[0]<=0&&trigger_level[1]<=0;
+ audio_lock(&audio);
+ if(resting||select_held){if(trigger_deck>=0)audio.deck[trigger_deck].sweep=trigger_base;trigger_deck=-1;trigger_cross=!resting;}
+ else if(!trigger_cross&&!browsing){if(trigger_deck<0){trigger_deck=active;trigger_base=audio.deck[active].sweep;}audio.deck[trigger_deck].sweep=clamp(trigger_base+trigger_level[1]-trigger_level[0],-1,1);}
+ audio_unlock(&audio);
+}
+static void controller_update(float dt){
+ static int lit=-1;static SDL_GameController *lit_on;
+ if(trigger_cross&&select_held){select_used=1;audio_lock(&audio);audio.cross=clamp(audio.cross+(trigger_level[1]-trigger_level[0])*dt*2,0,1);stop_automix_by_hand();audio_unlock(&audio);}
+ /* La luce dice quale deck comandano i tasti: verde A, arancio B. */
+ if(controller&&(lit!=active||lit_on!=controller)){lit=active;lit_on=controller;SDL_GameControllerSetLED(controller,active?255:0,active?90:200,active?0:60);}
+}
+static void controller_event(const SDL_Event *e){
+ if(e->type==SDL_CONTROLLERDEVICEADDED){if(!controller){controller=SDL_GameControllerOpen(e->cdevice.which);if(controller&&!HANDHELD_UI)message("Controller collegato: F1 per i comandi");}return;}
+ if(e->type==SDL_CONTROLLERDEVICEREMOVED){
+  if(controller&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))==e->cdevice.which){
+   /* Se si scarica a meta' serata non deve restare niente di premuto. */
+   SDL_GameControllerClose(controller);controller=NULL;select_held=0;for(int i=0;i<2;i++)for(int k=0;k<2;k++)controller_stick_axis(i,k,0);
+   trigger_level[0]=trigger_level[1]=0;trigger_cross=0;if(trigger_deck>=0){audio_lock(&audio);audio.deck[trigger_deck].sweep=trigger_base;audio_unlock(&audio);trigger_deck=-1;}message("Controller scollegato");}
+  return;}
+ if(e->type==SDL_CONTROLLERAXISMOTION){if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)controller_stick_axis(0,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)controller_stick_axis(0,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTX)controller_stick_axis(1,0,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_RIGHTY)controller_stick_axis(1,1,e->caxis.value);else if(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERLEFT||e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT)controller_trigger(e->caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT,e->caxis.value);}
+ else if(e->type==SDL_CONTROLLERBUTTONDOWN){if(select_held&&!browsing&&select_button(e->cbutton.button))select_used=1;else switch(e->cbutton.button){case SDL_CONTROLLER_BUTTON_A:action(browsing?SDLK_RETURN:SDLK_SPACE,0);break;case SDL_CONTROLLER_BUTTON_B:/* Mai chiudere il programma con un tasto che si preme per sbaglio. */if(browsing)action(browser_root?SDLK_ESCAPE:SDLK_LEFT,0);else if(help||config)help=config=0;else cue(select_held);select_used=1;break;case SDL_CONTROLLER_BUTTON_X:action(browsing?SDLK_q:SDLK_y,0);break;case SDL_CONTROLLER_BUTTON_Y:action(SDLK_l,0);break;case SDL_CONTROLLER_BUTTON_START:action(SDLK_x,0);break;case SDL_CONTROLLER_BUTTON_DPAD_UP:action(SDLK_UP,0);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:action(SDLK_DOWN,0);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:action(SDLK_LEFT,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action(SDLK_RIGHT,0);break;case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(!browsing&&trigger_level[0]<.05f)active=0;break;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(!browsing&&trigger_level[1]<.05f)active=1;break;case SDL_CONTROLLER_BUTTON_BACK:select_held=1;select_used=0;break;default:break;}}
+ else if(e->type==SDL_CONTROLLERBUTTONUP&&e->cbutton.button==SDL_CONTROLLER_BUTTON_BACK){if(!select_used&&!browsing)help=!help;select_held=0;}
 }
 int main(int argc,char **argv){
  int width=1024,height=769;const char *dir="music";
@@ -709,7 +746,7 @@ int main(int argc,char **argv){
  if(!font||!small||!discs[0]||!discs[1]||!platter_base_texture){fprintf(stderr,"Assets mancanti\n");return 1;}
  if(!audio_init(&audio,NULL)){fprintf(stderr,"Audio: %s\n",SDL_GetError());message("Audio non disponibile: controlla l'uscita del sistema");}
  audio_lock(&audio);restore_settings();audio_unlock(&audio);full_path(dir,music_dir,sizeof(music_dir));for(int i=0;i<2;i++){snprintf(browser_saved_path[i],sizeof(browser_saved_path[i]),"%s",music_dir);DIR *m=opendir(music_dir);browser_saved_root[i]=m==NULL;if(m)closedir(m);}browser_state_load();scan(dir);decks[0].parked=decks[1].parked=1;for(int i=0;i<2;i++)for(int j=0;j<8;j++)decks[i].next_hot[j]=-1;
- SDL_GameController *controller=NULL;for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);break;}
+ for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);break;}
  if(smoke){Track *t=calloc(1,sizeof(*t));if(!t)return 1;t->frames=DJ_RATE*10;t->pcm=calloc(t->frames*2,sizeof(int16_t));if(!t->pcm){track_free(t);return 1;}for(int i=0;i<DJ_WAVE;i++)t->wave[i]=.16f+.8f*fabsf(sinf(i*.071f)*sinf(i*.013f));snprintf(t->name,sizeof(t->name),"Demo.mp3");decks[0].next=t;decks[0].changing=decks[0].autoplay=1;}
  Uint32 previous=SDL_GetTicks();int frames=0;
  while(running){SDL_Event e;while(SDL_PollEvent(&e)){
@@ -723,9 +760,7 @@ int main(int argc,char **argv){
  else if(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERMOTION||e.type==SDL_FINGERUP){float x,y;touch_coordinates(&e.tfinger,&x,&y);if(e.type==SDL_FINGERDOWN){pointer_down(x,y,2,e.tfinger.touchId,e.tfinger.fingerId,select_held);select_used=1;}else if(e.type==SDL_FINGERMOTION)pointer_move(x,y,2,e.tfinger.touchId,e.tfinger.fingerId);else pointer_up(2,e.tfinger.touchId,e.tfinger.fingerId);}
  else if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)release_pointers();
  else if(e.type==SDL_MOUSEWHEEL){audio_lock(&audio);audio.deck[active].pitch=clamp(audio.deck[active].pitch+e.wheel.y*.005f,.5f,2);audio_unlock(&audio);}
- else if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)controller_stick_axis(0,0,e.caxis.value);else if(e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY)controller_stick_axis(0,1,e.caxis.value);else if(e.caxis.axis==SDL_CONTROLLER_AXIS_RIGHTX)controller_stick_axis(1,0,e.caxis.value);else if(e.caxis.axis==SDL_CONTROLLER_AXIS_RIGHTY)controller_stick_axis(1,1,e.caxis.value);}
- else if(e.type==SDL_CONTROLLERBUTTONDOWN){if(select_held&&!browsing&&select_button(e.cbutton.button))select_used=1;else switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_A:action(browsing?SDLK_RETURN:SDLK_SPACE,0);break;case SDL_CONTROLLER_BUTTON_B:/* Mai chiudere il programma con un tasto che si preme per sbaglio. */if(browsing)action(browser_root?SDLK_ESCAPE:SDLK_LEFT,0);else if(help||config)help=config=0;else cue(select_held);select_used=1;break;case SDL_CONTROLLER_BUTTON_X:action(browsing?SDLK_q:SDLK_y,0);break;case SDL_CONTROLLER_BUTTON_Y:action(SDLK_l,0);break;case SDL_CONTROLLER_BUTTON_START:action(SDLK_x,0);break;case SDL_CONTROLLER_BUTTON_DPAD_UP:action(SDLK_UP,0);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:action(SDLK_DOWN,0);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:action(SDLK_LEFT,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action(SDLK_RIGHT,0);break;case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(!browsing)active=0;break;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(!browsing)active=1;break;case SDL_CONTROLLER_BUTTON_BACK:select_held=1;select_used=0;break;default:break;}}
- else if(e.type==SDL_CONTROLLERBUTTONUP&&e.cbutton.button==SDL_CONTROLLER_BUTTON_BACK){if(!select_used&&!browsing)help=!help;select_held=0;}
+ else controller_event(&e);
  }
  Uint32 now=SDL_GetTicks();float dt=(now-previous)/1000.f;previous=now;dt=fminf(dt,.1f);
 #ifdef __vita__
@@ -733,7 +768,7 @@ int main(int argc,char **argv){
  if(view[0].playing||view[1].playing)sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 #endif
  if(smoke)dt=1.f/60.f;
- update(dt);render(discs,dt);
+ controller_update(dt);update(dt);render(discs,dt);
  if(smoke&&frames==239){SDL_Surface *shot=SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_ARGB8888);if(shot){SDL_RenderReadPixels(renderer,NULL,shot->format->format,shot->pixels,shot->pitch);SDL_SaveBMP(shot,"build/preview.bmp");SDL_FreeSurface(shot);}}
  if(smoke&&++frames>=240){if(decks[0].changing||!view[0].track||!view[0].playing){fprintf(stderr,"Animation smoke failed\n");return 2;}puts("Animation smoke passed");running=0;}
  SDL_Delay(1);
