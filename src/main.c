@@ -12,6 +12,7 @@
 #include "lang.h"
 #define T(s) tr(s)
 #include "audio.h"
+#include "update.h"
 #include "desktop.h"
 #include "record.h"
 #include "tonearm.h"
@@ -65,8 +66,6 @@ static SDL_Texture *surface_texture(SDL_Renderer *to,SDL_Surface *from){
 }
 static Audio audio;static Recording recording;static DeckUI decks[2];static View view[2];
 static char tracks[MAX_TRACKS][1024];static int track_count,selection=-1,active,browsing,running=1;
-/* Da cambiare insieme al pacchetto Vita in CMakeLists.txt: 0.5 qui, 01.05 la'. */
-#define DJ_VERSION "0.5"
 /* help: 0 chiuso, 1 comandi, 2 About */
 static int picker_deck=-1,help,config,panel_mode,drag=-1,automix,auto_target=-1,smoke;
 static int handheld_preview;
@@ -225,14 +224,17 @@ static void browser_state_load(void){char file[256],line[1100];browser_state_fil
 #define SETTINGS_FILE "ux0:/data/vitadj/vitadj-settings.txt"
 #define LANGUAGE_FILE "ux0:/data/vitadj/vitadj-language.txt"
 #define QUEUE_FILE "ux0:/data/vitadj/vitadj-queue.txt"
+#define UPDATE_FILE "ux0:/data/vitadj/vitadj-update.txt"
 #elif defined(__PSP__)
 #define SETTINGS_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-settings.txt"
 #define LANGUAGE_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-language.txt"
 #define QUEUE_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-queue.txt"
+#define UPDATE_FILE "ms0:/PSP/GAME/VitaDJ/vitadj-update.txt"
 #else
 #define SETTINGS_FILE "vitadj-settings.txt"
 #define LANGUAGE_FILE "vitadj-language.txt"
 #define QUEUE_FILE "vitadj-queue.txt"
+#define UPDATE_FILE "vitadj-update.txt"
 #endif
 static void library_filename(char *path,size_t cap){
 #ifdef __vita__
@@ -278,6 +280,21 @@ static void full_path(const char *in,char *out,size_t cap){
 #endif
  snprintf(out,cap,"%s",in);
 }
+/* ---- Aggiornamenti: di suo accesi, si spengono nella pagina About. ---- */
+static int update_auto=1,update_told,update_reboot;
+static void update_load(void){char s[8]="";FILE *f=fopen(UPDATE_FILE,"r");if(f){if(fscanf(f,"%7s",s)!=1)s[0]=0;fclose(f);}update_auto=strcmp(s,"no")!=0;if(update_auto)update_start();}
+static void update_toggle(void){update_auto=!update_auto;FILE *f=fopen(UPDATE_FILE,"w");if(f){fprintf(f,"%s\n",update_auto?"si":"no");fclose(f);}if(update_auto)update_start();}
+/* Vita: chiude tutto per bene e riparte con la versione nuova. PC: apre la pagina da cui scaricarla. */
+static void update_go(void){char v[16];UpdateState s=update_state(v);if(s==UPDATE_READY){update_reboot=1;running=0;}else if(s==UPDATE_AVAILABLE)SDL_OpenURL(UPDATE_PROJECT "/releases/latest");}
+static const char *update_text(char *out,size_t cap){char v[16];switch(update_state(v)){
+ case UPDATE_CHECKING:return T("Cerco una versione nuova...");case UPDATE_CURRENT:return T("Hai l'ultima versione");
+ case UPDATE_DOWNLOADING:return T("Scarico la versione nuova...");case UPDATE_ERROR:return T("Aggiornamento non riuscito: riprovo al prossimo avvio");
+ case UPDATE_READY:snprintf(out,cap,T("Versione %s pronta: parte al prossimo avvio"),v);return out;
+ case UPDATE_AVAILABLE:snprintf(out,cap,T("C'e' la versione %s da scaricare"),v);return out;default:return "";}}
+static void update_watch(void){char v[16],s[120];UpdateState now=update_state(v);update_idle(!view[0].playing&&!view[1].playing&&!decks[0].job&&!decks[1].job&&!decks[0].changing&&!decks[1].changing);if(!update_told&&(now==UPDATE_READY||now==UPDATE_AVAILABLE)){update_told=1;message(update_text(s,sizeof(s)));}}
+static SDL_Rect update_auto_box(SDL_Rect r){return (SDL_Rect){r.x+24,r.y+r.h/12+306,420,34};}
+static SDL_Rect update_go_box(SDL_Rect r){return (SDL_Rect){r.x+460,r.y+r.h/12+306,r.w-484,34};}
+static int about_click(SDL_Rect r,int x,int y){if(KEYS_ONLY)return 0;if(inside(update_auto_box(r),x,y)){update_toggle();return 1;}char v[16];UpdateState s=update_state(v);if((s==UPDATE_READY||s==UPDATE_AVAILABLE)&&inside(update_go_box(r),x,y)){update_go();return 1;}return 0;}
 /* ---- La coda: la scaletta che AUTO suona, un disco dopo l'altro. `selection` e' l'ultimo brano preso (-1: nessuno). ---- */
 static int queue_sel,queue_dirty;static Uint32 clear_asked;
 static int queue_find(const char *name){char path[1024];full_path(name,path,sizeof(path));for(int i=0;i<track_count;i++)if(!strcmp(tracks[i],path))return i;return -1;}
@@ -384,6 +401,7 @@ static void fullscreen(void){Uint32 f=SDL_GetWindowFlags(window);SDL_SetWindowFu
 static void action(SDL_Keycode key,int shifted){
  if(key==SDLK_ESCAPE){if(help)help=0;else if(config)config=0;else if(browsing)browsing=0;else running=0;return;}
  if((config||(help&&HANDHELD_ACTIVE))&&(key==SDLK_LEFT||key==SDLK_RIGHT)){language_step(key==SDLK_RIGHT?1:-1);return;}
+ if(help==2){if(key==SDLK_y){update_toggle();return;}if(key==SDLK_SPACE||key==SDLK_RETURN){update_go();return;}}
  if(help&&(key==SDLK_i||(HANDHELD_ACTIVE&&key==SDLK_l))){help=help==2?1:2;return;}
  if(key==SDLK_F1||key==SDLK_h){help=!help;return;}
  if(browsing){list_key(key);return;}
@@ -435,6 +453,7 @@ static void press_transport(int i,int b,int shifted){active=i;if(b==0)cue(shifte
 static void natural_pitch(int i){active=i;audio_lock(&audio);audio.deck[i].pitch=1;audio_unlock(&audio);message("Pitch a zero");}
 static void click(int x,int y,int shifted){
  int n;
+ if(help==2&&about_click((SDL_Rect){100,152,824,505},x,y))return;
  if(help){if(inside(ABOUT_PC,x,y))help=help==2?1:2;else help=0;return;}
  if(config){if(x<170||x>854||y<155||y>618){config=0;return;}if(y>270&&y<310)fullscreen();if(y>320&&y<360)record_toggle();if(y>370&&y<410)save_settings();if(y>420&&y<460){audio_lock(&audio);audio.master=.8f;audio.cross=.5f;for(int i=0;i<2;i++){audio.deck[i].gain=audio.deck[i].volume=audio.deck[i].pitch=1;audio.deck[i].sweep=0;audio.deck[i].kill=0;for(int j=0;j<3;j++)audio.deck[i].eq[j]=1;}audio_unlock(&audio);message("Mixer ripristinato");}if(y>470&&y<510)language_step(1);return;}
  if(browsing){list_click(x,y);return;}
@@ -668,11 +687,17 @@ static const char *const pc_help[]={"L / clic sul titolo: scegli il brano. B: el
  "Controller: L2/R2 filtro del deck attivo, con SELECT/SHARE crossfader."};
 /* Chi l'ha fatto: la stessa pagina su PC e console, centrata nel riquadro. */
 static void about_draw(SDL_Rect r){
- char s[96];int y=r.y+r.h/6;SDL_Rect line={r.x+20,y,r.w-40,40};
+ char s[96];int y=r.y+r.h/12;SDL_Rect line={r.x+20,y,r.w-40,40};
  label("VITA DJ",line,green,0);snprintf(s,sizeof(s),T("Versione %s"),DJ_VERSION);line.y+=40;line.h=28;label(s,line,white,1);
  line.y+=32;label(T("Console da DJ per PC, PS Vita e PSP"),line,white,1);
  line.y+=64;line.h=34;label(T("Realizzato da Stefano Basile"),line,white,0);
  line.y+=58;line.h=28;label(T("Scopri i nostri prodotti:"),line,white,1);line.y+=30;line.h=38;label("8byte.it",line,green,0);
+ line.y+=46;line.h=26;
+ /* La PSP non sa aprire i siti sicuri di oggi: dice solo dove trovare le versioni nuove. */
+ if(KEYS_ONLY){label(T("Versioni nuove:"),line,white,1);line.y+=28;label("github.com/figarocool/vitadj",line,green,1);return;}
+ char t[120],v[16];label(update_text(t,sizeof(t)),line,green,1);UpdateState now=update_state(v);
+ snprintf(s,sizeof(s),T("%s  AGGIORNAMENTI AUTOMATICI: %s"),HANDHELD_ACTIVE?"\xe2\x96\xa1":"Y",update_auto?T("SI'"):T("NO"));box_button(s,update_auto_box(r),0,1);
+ if(now==UPDATE_READY||now==UPDATE_AVAILABLE){snprintf(s,sizeof(s),"%s  %s",HANDHELD_ACTIVE?"\xe2\x9c\x95":T("INVIO"),now==UPDATE_READY?T("RIAVVIA ORA"):T("APRI LA PAGINA"));box_button(s,update_go_box(r),1,1);}
 }
 static void filter_bar(SDL_Rect r,float value,int i){
  int mid=r.x+r.w/2,half=r.w/2-4,x=mid+(int)(value*half);fill(r.x,r.y,r.w,r.h,16,24,26);if(x<mid)fill(x,r.y+2,mid-x,r.h-4,140,84,40);else fill(mid,r.y+2,x-mid,r.h-4,40,98,140);
@@ -794,6 +819,7 @@ static void begin_drag_vita(int kind,int x,int y){drag=kind;drag_control_vita(ki
 static void click_vita(int x,int y,int shifted){
  int n;
  if((help||config)&&x>=490&&x<=884&&y>=48&&y<92){language_step(1);return;}
+ if(help==2&&about_click((SDL_Rect){76,92,808,400},x,y))return;
  if(help&&inside(ABOUT_VITA,x,y)){help=help==2?1:2;return;}
  if(help||config){help=config=0;return;}
  if(browsing){list_click(x,y);return;}
@@ -999,6 +1025,14 @@ static void controller_event(const SDL_Event *e){
  else if(e->type==SDL_CONTROLLERBUTTONDOWN){if(select_held&&!browsing&&select_button(e->cbutton.button))select_used=1;else switch(e->cbutton.button){case SDL_CONTROLLER_BUTTON_A:action(browsing?SDLK_RETURN:SDLK_SPACE,0);break;case SDL_CONTROLLER_BUTTON_B:/* Mai chiudere il programma con un tasto che si preme per sbaglio. */if(browsing)action(SDLK_LEFT,0);else if(help||config)help=config=0;else cue(select_held);select_used=1;break;case SDL_CONTROLLER_BUTTON_X:action(browsing?SDLK_q:SDLK_y,0);break;case SDL_CONTROLLER_BUTTON_Y:action(SDLK_l,0);break;case SDL_CONTROLLER_BUTTON_START:action(SDLK_x,0);break;case SDL_CONTROLLER_BUTTON_DPAD_UP:action(SDLK_UP,0);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:action(SDLK_DOWN,0);break;case SDL_CONTROLLER_BUTTON_DPAD_LEFT:action(SDLK_LEFT,0);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action(SDLK_RIGHT,0);break;case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(browsing)action(SDLK_PAGEUP,0);else if(trigger_level[0]<.05f)active=0;break;case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(browsing)action(SDLK_PAGEDOWN,0);else if(trigger_level[1]<.05f)active=1;break;case SDL_CONTROLLER_BUTTON_BACK:select_held=1;select_used=0;break;default:break;}}
  else if(e->type==SDL_CONTROLLERBUTTONUP&&e->cbutton.button==SDL_CONTROLLER_BUTTON_BACK){if(!select_used&&!browsing)help=!help;select_held=0;}
 }
+/* Sulla Vita il carattere va tenuto tutto in memoria: mentre si aggiorna, la cartella del programma non si legge. */
+static TTF_Font *open_font(const char *path,int size){
+#ifdef __vita__
+ static void *data;static size_t length;if(!data)data=SDL_LoadFile(path,&length);return data?TTF_OpenFontRW(SDL_RWFromConstMem(data,(int)length),1,size):NULL;
+#else
+ return TTF_OpenFont(path,size);
+#endif
+}
 int main(int argc,char **argv){
  int width=1024,height=769;const char *dir="music";
  for(int i=1;i<argc;i++){
@@ -1032,7 +1066,7 @@ int main(int argc,char **argv){
 #if HANDHELD_UI
  window=SDL_CreateWindow("Vita DJ",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,SDL_WINDOW_FULLSCREEN|SDL_WINDOW_BORDERLESS);
 #else
- window=SDL_CreateWindow(handheld_preview?"Vita DJ - anteprima PS Vita (960x544)":"Vita DJ - 0.4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,handheld_preview?SDL_WINDOW_BORDERLESS:SDL_WINDOW_RESIZABLE);
+ window=SDL_CreateWindow(handheld_preview?"Vita DJ - anteprima PS Vita (960x544)":"Vita DJ " DJ_VERSION,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,handheld_preview?SDL_WINDOW_BORDERLESS:SDL_WINDOW_RESIZABLE);
 #endif
  if(!window)return 1;
  SDL_ShowWindow(window);SDL_RaiseWindow(window);
@@ -1045,17 +1079,17 @@ int main(int argc,char **argv){
  SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
  char p[512];snprintf(p,sizeof(p),"%s/font.ttf",asset_root);
 #ifdef __PSP__
- font=TTF_OpenFont(p,11);small=TTF_OpenFont(p,9);
+ font=open_font(p,11);small=open_font(p,9);
 #elif defined(__vita__)
- font=TTF_OpenFont(p,22);small=TTF_OpenFont(p,16);
+ font=open_font(p,22);small=open_font(p,16);
 #else
- font=TTF_OpenFont(p,handheld_preview==2?11:handheld_preview?22:16);small=TTF_OpenFont(p,handheld_preview==2?9:handheld_preview?16:13);
+ font=open_font(p,handheld_preview==2?11:handheld_preview?22:16);small=open_font(p,handheld_preview==2?9:handheld_preview?16:13);
 #endif
  SDL_Texture *discs[2]={texture("disc0.bmp",1),texture("disc1.bmp",1)};platter_base_texture=make_platter_base();
  if(!font||!small||!discs[0]||!discs[1]||!platter_base_texture){fprintf(stderr,"Assets mancanti\n");return 1;}
  language_load();
  if(!audio_init(&audio,NULL)){fprintf(stderr,"Audio: %s\n",SDL_GetError());message("Audio non disponibile: controlla l'uscita del sistema");}
- audio_lock(&audio);restore_settings();audio_unlock(&audio);full_path(dir,music_dir,sizeof(music_dir));for(int i=0;i<2;i++){snprintf(browser_saved_path[i],sizeof(browser_saved_path[i]),"%s",music_dir);DIR *m=opendir(music_dir);browser_saved_root[i]=m==NULL;if(m)closedir(m);}browser_state_load();queue_load();decks[0].parked=decks[1].parked=1;for(int i=0;i<2;i++)for(int j=0;j<8;j++)decks[i].next_hot[j]=-1;
+ audio_lock(&audio);restore_settings();audio_unlock(&audio);full_path(dir,music_dir,sizeof(music_dir));for(int i=0;i<2;i++){snprintf(browser_saved_path[i],sizeof(browser_saved_path[i]),"%s",music_dir);DIR *m=opendir(music_dir);browser_saved_root[i]=m==NULL;if(m)closedir(m);}browser_state_load();queue_load();if(!smoke&&!getenv("VITADJ_NO_UPDATE"))update_load();decks[0].parked=decks[1].parked=1;for(int i=0;i<2;i++)for(int j=0;j<8;j++)decks[i].next_hot[j]=-1;
  for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);break;}
  if(smoke){Track *t=calloc(1,sizeof(*t));if(!t)return 1;t->frames=DJ_RATE*10;t->pcm=calloc(t->frames*2,sizeof(int16_t));if(!t->pcm){track_free(t);return 1;}for(int i=0;i<DJ_WAVE;i++)t->wave[i]=.16f+.8f*fabsf(sinf(i*.071f)*sinf(i*.013f));snprintf(t->name,sizeof(t->name),"Demo.mp3");decks[0].next=t;decks[0].changing=decks[0].autoplay=1;}
  Uint32 previous=SDL_GetTicks();int frames=0;
@@ -1078,12 +1112,12 @@ int main(int argc,char **argv){
  if(view[0].playing||view[1].playing)sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 #endif
  if(smoke)dt=1.f/60.f;
- controller_update(dt);update(dt);render(discs,dt);
+ controller_update(dt);update(dt);update_watch();render(discs,dt);
  if(smoke&&frames==239){SDL_Surface *shot=SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_ARGB8888);if(shot){SDL_RenderReadPixels(renderer,NULL,shot->format->format,shot->pixels,shot->pitch);SDL_SaveBMP(shot,"build/preview.bmp");SDL_FreeSurface(shot);}}
  if(smoke&&++frames>=240){if(decks[0].changing||!view[0].track||!view[0].playing){fprintf(stderr,"Animation smoke failed\n");return 2;}puts("Animation smoke passed");running=0;}
  SDL_Delay(1);
  }
- picker_close();recording_stop(&recording,&audio);
+ update_stop();picker_close();recording_stop(&recording,&audio);
  for(int i=0;i<2;i++){if(decks[i].job){SDL_WaitThread(decks[i].job->thread,NULL);track_free(decks[i].job->result);free(decks[i].job);}track_free(decks[i].next);library_store_deck(i);}
- audio_close(&audio);if(controller)SDL_GameControllerClose(controller);SDL_DestroyTexture(platter_base_texture);for(int i=0;i<2;i++){SDL_DestroyTexture(discs[i]);if(decks[i].cover_texture)SDL_DestroyTexture(decks[i].cover_texture);}TTF_CloseFont(font);TTF_CloseFont(small);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);TTF_Quit();SDL_Quit();return 0;
+ audio_close(&audio);if(controller)SDL_GameControllerClose(controller);SDL_DestroyTexture(platter_base_texture);for(int i=0;i<2;i++){SDL_DestroyTexture(discs[i]);if(decks[i].cover_texture)SDL_DestroyTexture(decks[i].cover_texture);}TTF_CloseFont(font);TTF_CloseFont(small);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);TTF_Quit();SDL_Quit();if(update_reboot)update_restart();return 0;
 }

@@ -50,6 +50,14 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
     def tasti_psp():
         run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-Isrc','tests/keys_test.c','src/audio.c','src/lang.c','src/formats.c','src/record.c','src/desktop.c','src/tonearm.c','src/platter.c','-o',str(d/'keys-test'),*ui_flags,'-lm'],cwd=root)
         (d/'psp').mkdir(); run([str(d/'keys-test')],cwd=d/'psp',env={**env,'SDL_VIDEODRIVER':'dummy'})
+    def aggiornamento():
+        # Un VPK finto con gli stessi nomi di quello vero.
+        import zipfile
+        with zipfile.ZipFile(d/'finto.vpk','w',zipfile.ZIP_DEFLATED) as z:
+            for name,size in (('sce_sys/param.sfo',900),('eboot.bin',300000),('assets/font.ttf',200000),('sce_sys/livearea/contents/bg.png',90000)): z.writestr(name,os.urandom(size//2)+bytes(size-size//2))
+        extra=subprocess.check_output(['pkg-config','--cflags','--libs','sdl2','libcurl','zlib'],text=True).split()
+        run(['cc','-std=gnu99','-O1','-Wall','-Wextra','-g','-fsanitize=address,undefined','-DDJ_UPDATES','-DDJ_VERSION="0.6"','-Isrc','tests/update_test.c','src/update.c','-o',str(d/'update-test'),*extra],cwd=root)
+        (d/'installata').mkdir(); run([str(d/'update-test'),str(d/'finto.vpk'),str(d/'installata')+'/'],cwd=d,env=env)
     def lingue():
         # Ogni frase che il programma traduce deve stare nel dizionario.
         import re
@@ -88,5 +96,5 @@ with tempfile.TemporaryDirectory(prefix='vitadj-test-') as tmp:
             if expected==0:assert result.stdout.strip()=="/tmp/Il mio brano – l'estate.mp3"
         print('Picker tests passed: Unicode/spaces/apostrophes, cancel, error')
     # Gruppi indipendenti, quattro alla volta: se uno fallisce si vede comunque l'esito degli altri.
-    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,lingue,controller,formati,comandi,audio,geometria,psp,selettore)]
+    with ThreadPoolExecutor(4) as pool: jobs=[pool.submit(f) for f in (serata,tasti,tasti_psp,lingue,controller,formati,comandi,audio,geometria,psp,selettore,aggiornamento)]
     for job in jobs: job.result()

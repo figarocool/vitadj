@@ -1,22 +1,40 @@
-# Vita DJ 0.4
+# Vita DJ
 
-Frontend SDL2 basato sull'immagine originale `assets/reference.png`. Il pannello e i dischi derivano dal riferimento; bracci, waveform e indicatori sono dinamici. Fader, manopole, vecchie puntine e relativi indicatori sono rimossi dal fondo: i controlli mobili sono disegnati soltanto dal codice. Interfaccia comune e configurazioni di compilazione per Linux, PSP e PS Vita.
+Una console da DJ con due piatti per **PS Vita**, **PSP** e **PC Linux**: scratch, sync, loop, cue, effetti, mixer, registrazione e automix con la coda dei brani. In sei lingue: italiano, inglese, spagnolo, francese, tedesco, portoghese.
 
-## Schermate
+**[Scarica l'ultima versione](https://github.com/figarocool/vitadj/releases/latest)**
 
-Brani e copertine di prova creati apposta, qui a tempo fra loro con SYNC. Il mixer al centro resta fermo: aprendo i pad cambiano solo i due deck, come su una console vera.
+*English: a two-deck DJ console for PS Vita, PSP and Linux PC, with scratch, sync, loops, hot cues, effects, mixer, recording and an automix queue. The menus follow the language of your system. Install steps are below.*
 
-| Vita, pad chiusi | Vita, pad aperti |
+| PS Vita | PSP |
 |---|---|
-| ![Pad chiusi](immagini/vita-compatta.png) | ![Pad aperti](immagini/vita-mixer.png) |
-| **Vita, scheda GRID** | **PSP (480x272)** |
-| ![Scheda GRID](immagini/vita-grid.png) | ![PSP](immagini/psp.png) |
+| ![Vita DJ su Vita](immagini/vita-compatta.png) | ![Vita DJ su PSP](immagini/psp.png) |
+| **La coda dei brani** | **I pad** |
+| ![Coda](immagini/vita-coda.png) | ![Pad aperti](immagini/vita-mixer.png) |
+| **Scheda GRID** | **Anteprima sulla Vita** |
+| ![Scheda GRID](immagini/vita-grid.png) | ![Anteprima](immagini/vita-anteprima.jpg) |
 
 ![Vita DJ su PC](immagini/pc.png)
 
-La vista Vita è presa dall'anteprima su PC (`--vita-window`), quella PSP dall'emulatore PPSSPP. Questa è una PS Vita vera, ripresa a ottobre 2026 con la grafica precedente:
+L'anteprima è fotografata da una Vita vera. Le altre schermate Vita vengono dalla stessa grafica aperta sul PC (`--vita-window`), quella PSP dall'emulatore PPSSPP. Brani e copertine nelle foto sono creati apposta.
 
-![Vita DJ su una PS Vita vera](immagini/vita-vera.jpg)
+## Installazione
+
+**PS Vita** (con HENkaku/Ensō): nelle impostazioni di HENkaku attiva "Enable Unsafe Homebrew", copia `VitaDJ.vpk` sulla console e installalo con VitaShell. I brani vanno in `ux0:data/vitadj/music`, ma si può entrare in qualsiasi cartella. Formati: MP3, WAV, AIFF, FLAC, OGG, OPUS.
+
+**PSP** (con custom firmware) **o Adrenaline sulla Vita**: apri `VitaDJ-PSP.zip` e copia le cartelle `PSP` e `MUSIC` nella memory stick (con Adrenaline: in `ux0:pspemu`). Solo MP3, nella cartella `MUSIC`. Finora è provata in emulatore.
+
+**PC Linux**: si compila dai sorgenti, vedi sotto.
+
+*English. **PS Vita**: turn on "Enable Unsafe Homebrew" in the HENkaku settings, copy `VitaDJ.vpk` to the console and install it with VitaShell; music goes in `ux0:data/vitadj/music`. **PSP / Adrenaline**: unzip `VitaDJ-PSP.zip` and copy `PSP` and `MUSIC` to the memory stick (`ux0:pspemu` for Adrenaline); MP3 only. So far the PSP version has been tested in an emulator.*
+
+## Aggiornamenti
+
+Sulla Vita il programma si aggiorna da solo: all'avvio guarda se qui c'è una versione nuova, la scarica, ne controlla l'impronta e la installa. Parte al prossimo avvio, oppure subito da About con croce. Lo fa soltanto quando i due dischi sono fermi, mai durante la musica. Si spegne in About (SELECT, triangolo, poi quadrato). Sul PC avvisa e apre questa pagina; sulla PSP si aggiorna a mano. Alla rete chiede solo questo: nessun altro dato viene inviato.
+
+## Autore
+
+Realizzato da **Stefano Basile** · [8byte.it](https://8byte.it)
 
 ## Avvio Linux
 
@@ -24,7 +42,7 @@ La vista Vita è presa dall'anteprima su PC (`--vita-window`), quella PSP dall'e
 ./avvia-pc.sh
 ```
 
-Dipendenze: SDL2, SDL2_ttf, libmpg123, libvorbisfile, libFLAC, libopus, libogg, libjpeg, libpng, CMake, compilatore C e **zenity** per la selezione nativa dei file. Trascinamento dei brani ed elenco interno funzionano anche senza zenity.
+Dipendenze: SDL2, SDL2_ttf, libmpg123, libvorbisfile, libFLAC, libopus, libogg, libjpeg, libpng, CMake, libcurl (facoltativa, per l'avviso delle versioni nuove), compilatore C e **zenity** per la selezione nativa dei file. Trascinamento dei brani ed elenco interno funzionano anche senza zenity.
 
 ```sh
 cmake -S . -B build
@@ -193,3 +211,7 @@ I test generano MP3 percussivi/stereo/mono e verificano BPM, audio, pausa, cross
 Per rigenerare gli asset: `python3 tools/extract_assets.py` (Pillow). Licenza font DejaVu in `assets/font-license.txt`.
 
 Riferimenti: [VitaSDK SDL2 sample](https://github.com/vitasdk/samples/tree/master/sdl2/redrectangle), [SDL2 PSP](https://wiki.libsdl.org/SDL2/README-psp), [mpg123 API](https://www.mpg123.org/api/), [SDL audio locking](https://wiki.libsdl.org/SDL2/SDL_LockAudioDevice), [coordinate touch nel renderer SDL2](https://github.com/libsdl-org/SDL/blob/SDL2/src/render/SDL_render.c).
+
+## Licenza
+
+Codice sotto [GNU GPL 3](LICENSE). Il carattere DejaVu in `assets/font.ttf` ha la sua licenza, in `assets/font-license.txt`.
