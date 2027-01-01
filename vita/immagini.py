@@ -33,7 +33,8 @@ def salva(im, w, h, dove, tavolozza=True):
     if tavolozza: im = im.quantize(256, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG)
     im.save(dove, optimize=True)
 im = fondo(960, 544); disco(im, 215, 235, 165, (224, 32, 32), 14); disco(im, 745, 235, 165, (238, 120, 30), -14); scritta(im, 480, 200, 'VITA', 62, (236, 243, 238)); scritta(im, 480, 272, 'DJ', 62, VERDE); onda(im, 60, 900, 465, 38, 3); salva(im, 960, 544, qui/'pic0.png')
-im = fondo(840, 500); disco(im, 120, 225, 145, (224, 32, 32), 14); disco(im, 720, 225, 145, (238, 120, 30), -14); scritta(im, 420, 62, 'VITA DJ', 46, (236, 243, 238)); onda(im, 40, 800, 430, 36, 3); salva(im, 840, 500, qui/'livearea/bg.png')
+# In alto la Vita mette le sue icone e al centro il riquadro per aprire: il titolo sta sotto.
+im = fondo(840, 500); disco(im, 120, 225, 145, (224, 32, 32), 14); disco(im, 720, 225, 145, (238, 120, 30), -14); scritta(im, 420, 340, 'VITA DJ', 50, (236, 243, 238)); onda(im, 40, 800, 430, 36, 3); salva(im, 840, 500, qui/'livearea/bg.png')
 im = fondo(280, 158); disco(im, 62, 66, 46, (224, 32, 32), 14); disco(im, 218, 66, 46, (238, 120, 30), -14); ImageDraw.Draw(im).polygon([(126*S, 46*S), (126*S, 86*S), (160*S, 66*S)], fill=VERDE); onda(im, 14, 266, 136, 14, 5); salva(im, 280, 158, qui/'livearea/startup.png')
 im = fondo(480, 272); disco(im, 100, 112, 80, (224, 32, 32), 14); disco(im, 380, 112, 80, (238, 120, 30), -14); scritta(im, 240, 96, 'VITA', 32, (236, 243, 238)); scritta(im, 240, 133, 'DJ', 32, VERDE); onda(im, 30, 450, 232, 20, 3); salva(im, 480, 272, radice/'psp/pic1.png', False)
 im = fondo(144, 80); disco(im, 38, 40, 34, (224, 32, 32), 0); scritta(im, 108, 28, 'VITA', 20, (236, 243, 238)); scritta(im, 108, 52, 'DJ', 20, VERDE); salva(im, 144, 80, radice/'psp/icon0.png', False)
